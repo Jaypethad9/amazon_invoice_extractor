@@ -16,6 +16,7 @@ from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_POST
 
 from .models import Workspace
+from .accounts import NicknameForm
 
 
 CLIENT_FILE = settings.BASE_DIR / ".google-client-id"
@@ -119,6 +120,10 @@ def sign_in(request):
         return fail("This sign-in no longer matches your browser session. Reload this page and try again.")
     if claims.get("email_verified") is not True:
         return fail("Choose a Google account with a verified email address.")
+    profile = NicknameForm(request.POST)
+    if not profile.is_valid():
+        return fail("Use a nickname of up to 32 characters.")
+    nickname = profile.cleaned_data["nickname"]
 
     try:
         with transaction.atomic():
@@ -136,10 +141,15 @@ def sign_in(request):
                 user = account.user
                 if not user.is_active:
                     return fail("This account is inactive.")
+                if nickname:
+                    account.nickname = nickname
+                    account.save(update_fields=["nickname"])
             else:
                 user = User.objects.create_user(username="google_" + secrets.token_hex(10),
-                                                email=claims.get("email", ""))
-                Workspace.objects.create(user=user, key=secrets.token_hex(16), google_subject=subject)
+                                                email=claims.get("email", ""),
+                                                first_name=(claims.get("given_name") or "")[:150])
+                Workspace.objects.create(user=user, key=secrets.token_hex(16),
+                                         google_subject=subject, nickname=nickname)
     except IntegrityError:
         return fail("Could not connect this account. Please try again.")
     login(request, user)

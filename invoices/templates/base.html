@@ -6,14 +6,15 @@
 <title>Folio · {% block title %}{% endblock %}</title>
 <meta name="description" content="{% block description %}{% endblock %}">
 <link rel="icon" href="{% static 'folio.svg' %}?v=3" type="image/svg+xml">
-<link rel="stylesheet" href="{% static 'app.css' %}?v=studio-5">
+<link rel="stylesheet" href="{% static 'app.css' %}?v=studio-6">
 </head>
 <body id="top">
  {% include "icons.html" %}
 <header><nav aria-label="Main">
 <a class="brand" href="/"><img src="{% static 'folio.svg' %}?v=3" alt="" width="34" height="34">Folio</a>
 {% if user.is_authenticated %}
-<div class="identity"><b>{{ user.username|first|upper }}</b><span>{{ user.username }}</span></div>
+{% firstof user.workspace.nickname user.first_name user.username as display_name %}
+<a class="identity" href="{% url 'edit_nickname' %}" title="Edit nickname" aria-label="Edit nickname for {{ display_name }}"><b>{{ display_name|first|upper }}</b><span>{{ display_name }}</span><svg class="icon" aria-hidden="true"><use href="#ic-edit"/></svg></a>
 <form class="logout" method="post" action="/logout/">{% csrf_token %}<button><svg class="icon" aria-hidden="true"><use href="#ic-exit"/></svg>Log out</button></form>
 <details class="mobile-menu">
 <summary>Menu</summary>

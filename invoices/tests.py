@@ -338,3 +338,35 @@ class InteractionTests(TestCase):
             self.assertEqual(result.json()["title"], "File deleted")
             self.assertFalse(Upload.objects.exists())
             self.assertEqual(post("/reset/", {"confirm": "delete"}).json()["title"], "Scans cleared")
+
+@override_settings(GOOGLE_CLIENT_ID="12345-folio.apps.googleusercontent.com")
+class NicknameTests(TestCase):
+    def test_username_nickname(self):
+        password = "New-Example-79!updated"
+        credentials = dict(username="author", password1=password, password2=password, nickname="Ari")
+        for url in ("/login/", "/register/"):
+            self.assertContains(self.client.get(url), 'id="id_nickname"')
+        response = self.client.post("/register/", credentials, follow=True)
+        self.assertContains(response, "<span>Ari</span>")
+        self.client.logout()
+        response = self.client.post("/login/", dict(username="author", password=password), follow=True)
+        self.assertContains(response, "<span>Ari</span>")
+        self.client.logout()
+        self.client.post("/login/", dict(username="author", password="incorrect", nickname="Bad"))
+        self.assertEqual(User.objects.get().workspace.nickname, "Ari")
+        self.client.post("/login/", dict(username="author", password=password, nickname="Jo"))
+        self.assertEqual(User.objects.get().workspace.nickname, "Jo")
+        self.assertContains(self.client.post("/nickname/", {"nickname":"Z"*33}), "errorlist")
+        self.assertContains(self.client.post("/nickname/", {"nickname":"Sam"}, follow=True), "<span>Sam</span>")
+        self.assertContains(self.client.post("/nickname/", {"nickname":""}, follow=True), "<span>author</span>")
+
+    @patch("invoices.google_login.verify")
+    def test_google_nickname(self, verify):
+        for nickname in ("Jay", "", "Jai"):
+            self.client.get("/login/")
+            verify.return_value = dict(sub="123", nonce=self.client.session["google_nonce"],
+                                       email_verified=True, given_name="John")
+            response = self.client.post("/google/sign-in/", {"credential":"test", "nickname":nickname}, follow=True)
+            self.assertContains(response, "<span>" + (nickname or "Jay") + "</span>")
+            self.client.logout()
+        self.assertEqual(User.objects.count(), 1)

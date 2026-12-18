@@ -13,16 +13,24 @@
 <h1>{% if registering %}Create your account{% else %}Welcome back{% endif %}</h1>
 <p>{% if registering %}Choose a username and password.{% else %}Log in to your invoice workspace.{% endif %}</p>
 {% for message in messages %}<p role="alert">{{ message }}</p>{% endfor %}
+<details class="nickname-option" {% if form.nickname.value or form.nickname.errors %}open{% endif %}>
+<summary>Nickname <small>(optional)</small></summary>
+<label for="id_nickname">Display name for this account</label>
+{{ form.nickname }}{{ form.nickname.errors }}
+<p class="hint">Applies to either sign-in method. Leave blank to keep your current name.</p>
+</details>
 {% if google_client_id %}
 {% include "google_button.html" %}
 <p class="separator">or</p>
 {% endif %}
-<form method="post" class="credentials">{% csrf_token %}
+<form method="post" id="credentials" class="credentials">{% csrf_token %}
 {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
 {{ form.non_field_errors }}
 {% for field in form %}
+{% if field.name != 'nickname' %}
 <div>{{ field.label_tag }}{{ field }}{{ field.errors }}
 {% if field.help_text %}<div class="hint">{{ field.help_text }}</div>{% endif %}</div>
+{% endif %}
 {% endfor %}
 {% if can_import %}
 <label class="import"><input type="checkbox" name="import_scans"> Include this browser’s previous scans in my account. Select only if they’re yours.</label>

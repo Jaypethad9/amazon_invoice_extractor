@@ -381,3 +381,21 @@ dialog[data-busy=done] button[data-state]{background:var(--mint);color:var(--dee
  .save-actions,dialog form{flex-direction:column-reverse;align-items:stretch}
  .save-actions button,dialog form button{width:100%}
 }
+.nickname-option{margin-top:8px}
+.nickname-option summary{padding:7px 0;color:var(--green);gap:6px}
+.nickname-option summary::before{content:"+";font-size:18px}
+.nickname-option[open] summary::before{content:"−"}
+.nickname-option small{font-size:13px;color:var(--muted)}
+.nickname-option label{margin-top:5px}
+.identity{min-height:44px}
+.identity .icon{width:14px;height:14px}
+@media(max-width:850px){
+ nav .identity{display:flex;gap:5px;max-width:30%}
+ .identity b{display:none}
+}
+@media(max-width:460px){
+ nav:has(.identity){display:grid;grid-template-columns:1fr auto;gap:0 10px;padding:5px 0}
+ nav .identity{grid-row:2;max-width:100%}
+ .mobile-menu{grid-row:1;grid-column:2;justify-self:end}
+ .logout{grid-column:2;grid-row:2}
+}

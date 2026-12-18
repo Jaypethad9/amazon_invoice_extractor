@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Edit nickname{% endblock %}
+{% block description %}Choose the name shown in your Folio workspace.{% endblock %}
+{% block content %}
+<main class="account panel">
+<h1>Edit nickname</h1>
+<p>This changes the name beside Log out. Your sign-in details stay the same.</p>
+<form method="post">{% csrf_token %}
+<div>{{ form.nickname.label_tag }}{{ form.nickname }}{{ form.nickname.errors }}
+<p class="hint">Up to 32 characters. Clear the field to remove your nickname.</p></div>
+<button>Save nickname</button>
+</form>
+<p><a href="/">Cancel</a></p>
+</main>
+{% endblock %}

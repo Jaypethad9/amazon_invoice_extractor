@@ -1,5 +1,6 @@
 <form id="google-access" method="post" action="{% url 'google_sign_in' %}">{% csrf_token %}
 <input type="hidden" name="credential">
+{% if not linking %}<input type="hidden" name="nickname">{% endif %}
 {% if linking %}
 <div><label for="local-password">Current Folio password</label>
 <input type="password" name="password" id="local-password" autocomplete="current-password" required></div>
@@ -25,6 +26,8 @@ function initializeGoogle(){
    nonce:'{{ google_nonce|escapejs }}',
    auto_select:false,
    callback: response=>{
+     const nickname=document.getElementById('id_nickname')
+     if(nickname && googleForm.elements.nickname) googleForm.elements.nickname.value=nickname.value
      if (!googleForm.reportValidity()) return
      googleForm.elements.credential.value=response.credential
      googleForm.requestSubmit()
