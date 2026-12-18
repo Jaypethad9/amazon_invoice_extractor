@@ -3,7 +3,9 @@ from io import BytesIO
 from uuid import uuid4
 
 from django.contrib import messages
-from django.db import transaction
+from django.db import connection, transaction, IntegrityError
+from django.views.decorators.http import require_POST
+from django.views.decorators.cache import never_cache
 from django.http import FileResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils.timezone import localtime
@@ -11,12 +13,39 @@ from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill
 from openpyxl.utils import get_column_letter
 
+from .forms import InvoiceForm
 from .models import Invoice, Upload
 from .parser import extract
 
 
 def workspace(request):
     return request.session.setdefault("workspace", uuid4().hex)
+
+
+def invoice_identity(owner, row):
+    return "|".join([owner, row["gst"] or row["seller"] or row["order"],
+                     row["number"].upper(), row["issued"] or row["date"]])
+
+
+@never_cache
+def edit_invoice(request, pk):
+    owner = workspace(request)
+    invoice = get_object_or_404(Invoice, pk=pk, upload__owner=owner)
+    form = InvoiceForm(request.POST if request.method == "POST" else None, initial=invoice.data)
+    if form.is_valid():
+        data = form.invoice_data()
+        identity = invoice_identity(owner, data)
+        try:
+            with transaction.atomic():
+                updated = Invoice.objects.filter(pk=pk, upload__owner=owner).update(
+                    data=data, identity=identity)
+        except IntegrityError:
+            form.add_error(None, "An invoice with this seller, number and date already exists.")
+        else:
+            if updated:
+                messages.success(request, "Invoice saved. Export Excel to download the corrected version.")
+            return redirect("/")
+    return render(request, "edit.html", {"form": form, "invoice": invoice})
 
 
 def save_upload(owner, file):
@@ -27,8 +56,7 @@ def save_upload(owner, file):
     with transaction.atomic():
         upload = Upload.objects.create(owner=owner, name=file.name)
         for row in rows:
-            identity = "|".join([owner, row["gst"] or row["seller"] or row["order"],
-                                 row["number"].upper(), row["issued"] or row["date"]])
+            identity = invoice_identity(owner, row)
             _, created = Invoice.objects.get_or_create(
                 identity=identity, defaults=dict(upload=upload, data=row))
             upload.repeated += int(not created)
@@ -36,6 +64,57 @@ def save_upload(owner, file):
         upload.pdf.save(f"{folder}/{owner}/{uuid4().hex}.pdf", file)
 
 
+def enable_secure_delete():
+    if connection.vendor == "sqlite":
+        with connection.cursor() as cursor:
+            cursor.execute("PRAGMA secure_delete = ON")
+
+
+@require_POST
+def delete_scan(request, pk, whole_file=False):
+    if request.POST.get("confirm") != "delete":
+        return redirect("/")
+    enable_secure_delete()
+    try:
+        with transaction.atomic():
+            uploads = Upload.objects.select_for_update().filter(owner=workspace(request))
+            if whole_file:
+                upload = get_object_or_404(uploads, pk=pk)
+            else:
+                upload = get_object_or_404(uploads, rows__pk=pk)
+                upload.rows.get(pk=pk).delete()
+                if upload.rows.exists():
+                    messages.success(request, "Invoice deleted. The shared PDF remains available for its other invoices.")
+                    return redirect("/")
+            upload.delete()
+            upload.pdf.delete(save=False)
+    except OSError:
+        messages.error(request, "Could not delete the PDF. Close it and try again.")
+    else:
+        messages.success(request, "Stored PDF and its records deleted.")
+    return redirect("/")
+
+
+@require_POST
+def reset_scans(request):
+    if request.POST.get("confirm") != "delete":
+        return redirect("/")
+    uploads = Upload.objects.filter(owner=workspace(request))
+    enable_secure_delete()
+    try:
+        with transaction.atomic():
+            files = [upload.pdf for upload in uploads]
+            uploads.filter(pk__in=[file.instance.pk for file in files]).delete()
+            for file in files:
+                file.delete(save=False)
+    except OSError:
+        messages.error(request, "Reset incomplete. Close any open PDFs and retry. Some files may already be removed.")
+    else:
+        messages.success(request, "Scan history and stored PDFs cleared.")
+    return redirect("/")
+
+
+@never_cache
 def home(request):
     owner = workspace(request)
     if request.method == "POST":
@@ -57,6 +136,7 @@ def pdf(request, pk):
     return FileResponse(upload.pdf.open(), as_attachment=True, filename=upload.name)
 
 
+@never_cache
 def excel(request):
     book = Workbook()
     sheet = book.active

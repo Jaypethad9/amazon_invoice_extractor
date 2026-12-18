@@ -1,0 +1,35 @@
+from django import forms
+
+
+def amount(label):
+    return forms.DecimalField(label=label, max_digits=15, decimal_places=2, min_value=0)
+
+
+class InvoiceForm(forms.Form):
+    number = forms.CharField(label="Invoice number", max_length=60)
+    date = forms.DateField(label="Order date (DD.MM.YYYY)", input_formats=["%d.%m.%Y"])
+    issued = forms.DateField(label="Invoice date (DD.MM.YYYY)", input_formats=["%d.%m.%Y"], required=False)
+    order = forms.CharField(label="Order number", required=False, max_length=60)
+    seller = forms.CharField(required=False, max_length=500)
+    gst = forms.CharField(label="Seller GSTIN", required=False, max_length=15)
+    buyer = forms.CharField(label="Buyer GSTIN", required=False, max_length=15)
+    rates = forms.CharField(label="Tax rates", required=False, max_length=500)
+    billing = forms.CharField(label="Billing address", widget=forms.Textarea(attrs={"rows": 4}), required=False, max_length=10000)
+    description = forms.CharField(label="First product", widget=forms.Textarea(attrs={"rows": 4}), required=False, max_length=10000)
+    net = amount("Net amount (₹)")
+    IGST = amount("IGST (₹)")
+    CGST = amount("CGST (₹)")
+    SGST = amount("SGST (₹)")
+
+    def invoice_data(self):
+        data = self.cleaned_data.copy()
+        data["month"] = data["date"].strftime("%B")
+        for key in ("date", "issued"):
+            data[key] = data[key].strftime("%d.%m.%Y") if data[key] else ""
+        for key in ("gst", "buyer"):
+            data[key] = data[key].upper()
+        data["tax"] = data["IGST"] + data["CGST"] + data["SGST"]
+        data["total"] = data["net"] + data["tax"]
+        for key in ("net", "IGST", "CGST", "SGST", "tax", "total"):
+            data[key] = format(data[key], ".2f")
+        return data

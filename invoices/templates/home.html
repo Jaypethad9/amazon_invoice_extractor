@@ -19,17 +19,40 @@
 {% for m in messages %}<p role="alert">{{ m }}</p>{% endfor %}
 <section>{% for title in '123' %}<article>{% if title == '1' %}Unique invoices<b>{{ rows|length }}</b>{% elif title == '2' %}Duplicates skipped<b>{{ duplicates }}</b>{% else %}Invoice total<b>₹{{ total|floatformat:"2g" }}</b>{% endif %}</article>{% endfor %}</section>
 <div class="panel"><div class="bar"><button class="active" onclick="tab(this,0)">Invoices</button><button onclick="tab(this,1)">File history</button><input type="search" placeholder="Search records…" aria-label="Search records"></div>
-<div class="scroll"><table><thead><tr><th>Invoice number<th>Invoice date<th>Seller<th>Tax<th>Total<th>Details</thead><tbody>
+<div class="scroll"><table><thead><tr><th>Invoice number<th>Invoice date<th>Seller<th>Tax<th>Total<th>Actions</thead><tbody>
 {% for row in rows %}{% with d=row.data %}<tr><td>{{ d.number }}<td>{{ d.issued }}<td>{{ d.seller }}<td>₹{{ d.tax }}<td>₹{{ d.total }}<td><button onclick="this.nextElementSibling.showModal()">View ↗</button>
 <dialog><button onclick="this.parentElement.close()">Close ×</button><h2>{{ d.number }}</h2>
 <dl>{% for key,value in d.items %}<dt>{{ key|capfirst }}</dt><dd>{{ value|default:"—" }}</dd>{% endfor %}</dl><a href="/pdf/{{ row.upload_id }}/">Download PDF</a></dialog>
+<button class="remove" data-url="{% url 'delete_invoice' row.pk %}" data-warning="Delete invoice {{ d.number }}? {% if row.upload.rows.all|length > 1 %}The shared PDF will still contain this invoice and remain available for the other records.{% else %}This also deletes the stored PDF {{ row.upload.name }}.{% endif %}" onclick="confirmRemoval(this)">Delete</button>
+<a href="{% url 'edit_invoice' row.pk %}">Edit</a>
 {% endwith %}{% empty %}<tr><td colspan="6" class="empty">Your extracted invoices will appear here.</td>{% endfor %}</tbody></table>
-<table hidden><thead><tr><th>PDF<th>Uploaded<th>Folder<th>New<th>Skipped</thead><tbody>
+<table hidden><thead><tr><th>PDF<th>Uploaded<th>Folder<th>Invoices<th>Skipped<th>Actions</thead><tbody>
 {% for u in uploads %}<tr><td><a href="/pdf/{{ u.id }}/">{{ u.name }}</a><td>{{ u.created|date:"d M Y, H:i" }}<td>{% if u.rows.all %}Scanned{% else %}Duplicate{% endif %}<td>{{ u.rows.all|length }}<td>{{ u.repeated }}
-{% empty %}<tr><td colspan="5" class="empty">No files uploaded yet.</td>{% endfor %}</tbody></table></div></div>
-<p>History is tied to this browser session. Download your Excel file before the session expires.</p></main>
+<td><button class="remove" data-url="{% url 'delete_upload' u.pk %}" data-warning="Delete {{ u.name }} and all {{ u.rows.all|length }} invoice records linked to this upload?" onclick="confirmRemoval(this)">Delete file</button>
+{% empty %}<tr><td colspan="6" class="empty">No files uploaded yet.</td>{% endfor %}</tbody></table></div></div>
+<dialog id="remove" aria-labelledby="remove-title">
+<h2 id="remove-title">Confirm deletion</h2><p></p>
+<form method="post">{% csrf_token %}
+<button type="button" autofocus onclick="this.closest('dialog').close()">Cancel</button>
+<button class="remove" name="confirm" value="delete">Delete permanently</button>
+</form></dialog>
+<div class="reset-row"><p>History is tied to this browser session. Download your Excel file before the session expires.</p>
+<button class="danger" {% if not uploads %}disabled{% endif %} onclick="document.getElementById('reset').showModal()">Reset all scans</button></div>
+<dialog id="reset" aria-labelledby="reset-title">
+<h2 id="reset-title">Delete all scans?</h2>
+<p>This permanently deletes this session’s invoice records, scanned PDFs and duplicate PDFs. Files on your computer and previously downloaded spreadsheets stay unchanged.</p>
+<form method="post" action="/reset/">{% csrf_token %}
+<button type="button" onclick="this.closest('dialog').close()">Cancel</button>
+<button class="danger" name="confirm" value="delete">Delete all scans</button>
+</form></dialog></main>
 <script>
 const form=document.querySelector('form'), files=document.querySelector('#files'), scan=document.querySelector('#scan'), search=document.querySelector('[type=search]')
+function confirmRemoval(button){
+ const modal=document.querySelector('#remove')
+ modal.querySelector('p').textContent=button.dataset.warning
+ modal.querySelector('form').action=button.dataset.url
+ modal.showModal()
+}
 function selected(){
  const n=files.files.length, valid=n && n<=25 && [...files.files].every(f=>f.size<=10485760 && /\.pdf$/i.test(f.name))
  document.querySelector('#status').textContent=valid?(n===1?files.files[0].name:n+' PDFs selected'):'Choose up to 25 PDFs under 10 MB each'
