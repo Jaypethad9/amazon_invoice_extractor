@@ -9,7 +9,7 @@ function mountPreview(original){
    status.textContent = 'Loading…'
    try {
      const response = await fetch(original.dataset.src + (page ? '?page='+page : ''),
-                                  {signal:controller.signal})
+                                  {signal:controller.signal, headers:{Accept:'image/webp, image/png;q=0.8'}})
      if (!response.ok) throw Error()
      const current = Number(response.headers.get('X-Page'))
      const count = Number(response.headers.get('X-Page-Count'))

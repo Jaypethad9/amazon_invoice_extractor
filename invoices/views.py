@@ -14,12 +14,14 @@ from openpyxl.styles import Font, PatternFill
 from openpyxl.utils import get_column_letter
 
 from .forms import InvoiceForm
-from .models import Invoice, Upload
+from .models import Invoice, Upload, Workspace
 from .parser import extract, render_page
 
 
 def workspace(request):
-    return request.session.setdefault("workspace", uuid4().hex)
+    account, _ = Workspace.objects.get_or_create(
+        user=request.user, defaults={"key": uuid4().hex})
+    return account.key
 
 
 def invoice_identity(owner, row):
@@ -62,6 +64,7 @@ def save_upload(owner, file):
             upload.repeated += int(not created)
         folder = "duplicate" if upload.repeated == len(rows) else "Scaned_pdfs"
         upload.pdf.save(f"{folder}/{owner}/{uuid4().hex}.pdf", file)
+    return len(rows) - upload.repeated, upload.repeated
 
 
 def enable_secure_delete():
@@ -118,11 +121,21 @@ def reset_scans(request):
 def home(request):
     owner = workspace(request)
     if request.method == "POST":
-        for file in request.FILES.getlist("files"):
+        files = request.FILES.getlist("files")
+        if not files:
+            messages.error(request, "Choose at least one PDF to scan.")
+        added = skipped = 0
+        for file in files:
             try:
-                save_upload(owner, file)
+                new, duplicates = save_upload(owner, file)
+                added += new
+                skipped += duplicates
+            except OSError:
+                messages.error(request, f"Could not store {file.name}. Try again.")
             except (ValueError, RuntimeError, OverflowError):
                 messages.error(request, f"{file.name} — Unable to verify this PDF. Check its size, text and tax totals.")
+        if added or skipped:
+            messages.success(request, f"Scan complete. Invoices added: {added}. Duplicates skipped: {skipped}.")
         return redirect("/")
     uploads = Upload.objects.filter(owner=owner).order_by("-id").prefetch_related("rows")
     rows = [row for upload in uploads for row in upload.rows.all()]
@@ -135,12 +148,14 @@ def home(request):
 def preview(request, pk):
     invoice = get_object_or_404(Invoice.objects.select_related("upload"),
                                 pk=pk, upload__owner=workspace(request))
+    webp = request.get_preferred_type(["image/png", "image/webp"]) == "image/webp"
     try:
         with invoice.upload.pdf.open("rb") as source:
-            image, page, count = render_page(source, invoice.data, request.GET.get("page"))
+            image, page, count = render_page(source, invoice.data, request.GET.get("page"), webp=webp)
     except (ValueError, RuntimeError, OSError) as error:
         raise Http404("Page unavailable") from error
-    response = HttpResponse(image, content_type="image/png")
+    response = HttpResponse(image, content_type="image/webp" if webp else "image/png")
+    response["Vary"] = "Accept"
     response["X-Page"] = page
     response["X-Page-Count"] = count
     return response
@@ -148,7 +163,10 @@ def preview(request, pk):
 
 def pdf(request, pk):
     upload = get_object_or_404(Upload, owner=workspace(request), pk=pk)
-    return FileResponse(upload.pdf.open(), as_attachment=True, filename=upload.name)
+    try:
+        return FileResponse(upload.pdf.open(), as_attachment=True, filename=upload.name)
+    except OSError as error:
+        raise Http404("PDF unavailable") from error
 
 
 @never_cache

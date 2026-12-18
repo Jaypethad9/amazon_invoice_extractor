@@ -1,0 +1,1 @@
+Keep every page and dialog usable without horizontal scrolling. Wrap long values, stack controls on narrow screens, and check phone and desktop widths after layout changes. Do not conceal overflow by clipping content.

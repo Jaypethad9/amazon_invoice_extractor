@@ -36,3 +36,8 @@ class Invoice(models.Model):
             "total": "Total amount",
         }
         return [(labels.get(key, key), value) for key, value in self.data.items()]
+
+class Workspace(models.Model):
+    user = models.OneToOneField("auth.User", on_delete=models.CASCADE)
+    key = models.CharField(max_length=32, unique=True)
+    google_subject = models.CharField(max_length=255, unique=True, null=True, blank=True)

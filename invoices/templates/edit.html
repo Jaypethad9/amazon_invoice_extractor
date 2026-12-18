@@ -1,16 +1,16 @@
-{% load static %}<!doctype html>
-<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Edit invoice · Folio</title>
-<link rel="stylesheet" href="{% static 'app.css' %}?v=preview-2">
-<header><nav><strong>Folio</strong><span>Invoice workspace</span></nav></header>
+{% extends "base.html" %}{% load static %}
+{% block title %}Edit invoice {{ invoice.data.number }}{% endblock %}
+{% block description %}Compare your original PDF with the extracted fields, correct invoice details and review changes before saving.{% endblock %}
+{% block content %}
 <main class="editor">
 <div class="heading"><div><a href="/">← Invoices</a><h1>Edit invoice</h1></div>
-<a href="/pdf/{{ invoice.upload_id }}/">Download original PDF</a></div>
+<a href="/pdf/{{ invoice.upload_id }}/" class="secondary"><svg class="icon" aria-hidden="true"><use href="#ic-export"/></svg>Download original PDF</a></div>
 <div class="edit-layout">
 {% include "preview.html" %}
 <form method="post" class="panel">{% csrf_token %}
 {{ form.non_field_errors }}
 {% for field in form %}
+{% if field.name == 'number' %}<h2>Invoice details</h2>{% elif field.name == 'seller' %}<h2>Seller &amp; billing</h2>{% elif field.name == 'net' %}<h2>Amounts &amp; taxes</h2>{% endif %}
 <div>{{ field.label_tag }}{{ field }}{{ field.errors }}</div>
 {% endfor %}
 <footer>
@@ -38,7 +38,7 @@
 <script>
 mountPreview(document.querySelector('.original'))
 const saved = JSON.parse(document.getElementById('saved-invoice').textContent)
-const editor = document.querySelector('form')
+const editor = document.querySelector('.editor form')
 const confirmation = document.getElementById('save-confirmation')
 const confirmSave = document.getElementById('confirm-save')
 let approved = false
@@ -47,7 +47,7 @@ editor.addEventListener('submit', event => {
  event.preventDefault()
  document.getElementById('invoice-number').textContent = saved.number
  reviewChanges()
- confirmation.showModal()
+ showPanel(confirmation)
 })
 document.getElementById('keep-editing').addEventListener('click', () => confirmation.close())
 confirmSave.addEventListener('click', () => {
@@ -109,4 +109,4 @@ function preview(){
 }
 editor.addEventListener('input',preview)
 preview()
-</script></html>
+</script>{% endblock %}

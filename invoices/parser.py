@@ -1,4 +1,6 @@
 import re
+from io import BytesIO
+from PIL import Image
 from datetime import datetime
 from decimal import Decimal
 from threading import Lock
@@ -13,7 +15,7 @@ def amount(value):
     return Decimal(value.replace(",", ""))
 
 
-def render_page(file, data, requested):
+def render_page(file, data, requested, *, webp=False):
     with pdf_lock, fitz.open(stream=file.read(), filetype="pdf") as doc:
         if requested is None:
             page = 1
@@ -32,7 +34,13 @@ def render_page(file, data, requested):
         source = doc[page - 1]
         scale = 2200 / max(source.rect.width, source.rect.height, 1)
         pixels = source.get_pixmap(matrix=fitz.Matrix(scale, scale), alpha=False)
-        return pixels.tobytes("png"), page, len(doc)
+        if not webp:
+            return pixels.tobytes("png"), page, len(doc)
+        image = Image.frombytes("RGB", (pixels.width, pixels.height), pixels.samples)
+        count = len(doc)
+    output = BytesIO()
+    image.save(output, format="WEBP", lossless=True)
+    return output.getvalue(), page, count
 
 
 def extract(file):

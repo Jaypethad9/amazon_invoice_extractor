@@ -4,3 +4,7 @@ __pycache__/
 Scaned_pdfs/*/
 duplicate/*/
 .env
+.folio-key
+.local-mail/
+.gmail-enabled
+.google-client-id

@@ -1,0 +1,51 @@
+<form id="google-access" method="post" action="{% url 'google_sign_in' %}">{% csrf_token %}
+<input type="hidden" name="credential">
+{% if linking %}
+<div><label for="local-password">Current Folio password</label>
+<input type="password" name="password" id="local-password" autocomplete="current-password" required></div>
+{% endif %}
+<div id="google-button"></div>
+<p id="google-status" role="status">Loading Google sign-in…</p>
+</form>
+{% if not linking %}<p class="link-hint">To link existing invoices, log in with your username first.</p>{% endif %}
+<script>
+const googleForm = document.getElementById('google-access')
+const googleStatus = document.getElementById('google-status')
+googleForm.onsubmit = event => {
+ if (!googleForm.elements.credential.value) event.preventDefault()
+}
+function googleUnavailable(){
+ googleStatus.hidden=false
+ googleStatus.textContent='Google sign-in is unavailable. You can still use your username and password.'
+}
+function initializeGoogle(){
+ const button=document.getElementById('google-button')
+ google.accounts.id.initialize({
+   client_id:'{{ google_client_id|escapejs }}',
+   nonce:'{{ google_nonce|escapejs }}',
+   auto_select:false,
+   callback: response=>{
+     if (!googleForm.reportValidity()) return
+     googleForm.elements.credential.value=response.credential
+     googleForm.requestSubmit()
+   }
+ })
+ let previousWidth = 0
+ function fitGoogleButton(){
+   // Google's iframe extends 10px beyond each side of the visible control.
+   const width = Math.min(400, button.clientWidth - 22)
+   if(width <= 0 || width === previousWidth) return
+   previousWidth = width
+   const mount = document.createElement('div')
+   button.replaceChildren(mount)
+   google.accounts.id.renderButton(mount,{
+     theme:'outline',size:'large',text:'continue_with',width
+   })
+   googleStatus.hidden=true
+ }
+ fitGoogleButton()
+ const observer = new ResizeObserver(fitGoogleButton)
+ observer.observe(button)
+}
+</script>
+<script src="https://accounts.google.com/gsi/client" async onload="initializeGoogle()" onerror="googleUnavailable()"></script>

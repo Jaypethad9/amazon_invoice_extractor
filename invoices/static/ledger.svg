@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 460 310" fill="none">
+<defs>
+ <linearGradient id="paper" x2=".83" y2="1"><stop offset="0.0" stop-color="hsl(162,0.0%,100.0%)"/><stop offset="0.125" stop-color="hsl(162,0.9%,99.7%)"/><stop offset="0.25" stop-color="hsl(162,3.3%,98.8%)"/><stop offset="0.375" stop-color="hsl(162,6.6%,97.5%)"/><stop offset="0.5" stop-color="hsl(162,10.5%,96.0%)"/><stop offset="0.625" stop-color="hsl(162,14.4%,94.5%)"/><stop offset="0.75" stop-color="hsl(162,17.7%,93.2%)"/><stop offset="0.875" stop-color="hsl(162,20.1%,92.3%)"/><stop offset="1.0" stop-color="hsl(162,21.0%,92.0%)"/></linearGradient>
+ <linearGradient id="tab" x2=".4" y2="1"><stop offset="0.0" stop-color="hsl(162,69.0%,75.0%)"/><stop offset="0.125" stop-color="hsl(162,68.4%,73.7%)"/><stop offset="0.25" stop-color="hsl(162,67.0%,70.2%)"/><stop offset="0.375" stop-color="hsl(162,64.9%,65.2%)"/><stop offset="0.5" stop-color="hsl(162,62.5%,59.5%)"/><stop offset="0.625" stop-color="hsl(162,60.1%,53.8%)"/><stop offset="0.75" stop-color="hsl(162,58.0%,48.8%)"/><stop offset="0.875" stop-color="hsl(162,56.6%,45.3%)"/><stop offset="1.0" stop-color="hsl(162,56.0%,44.0%)"/></linearGradient>
+ <linearGradient id="coin" x2=".5" y2="1"><stop offset="0.0" stop-color="hsl(162,100.0%,96.0%)"/><stop offset="0.125" stop-color="hsl(162,98.2%,95.1%)"/><stop offset="0.25" stop-color="hsl(162,93.4%,92.6%)"/><stop offset="0.375" stop-color="hsl(162,86.7%,89.0%)"/><stop offset="0.5" stop-color="hsl(162,79.0%,85.0%)"/><stop offset="0.625" stop-color="hsl(162,71.3%,81.0%)"/><stop offset="0.75" stop-color="hsl(162,64.6%,77.4%)"/><stop offset="0.875" stop-color="hsl(162,59.8%,74.9%)"/><stop offset="1.0" stop-color="hsl(162,58.0%,74.0%)"/></linearGradient>
+ <filter id="shade" x="-60%" y="-60%" width="220%" height="240%"><feDropShadow dx="0" dy="10" stdDeviation="9" flood-color="hsl(162,100%,8%)" flood-opacity=".22"/></filter>
+</defs>
+<g stroke="hsl(162,55%,75%)" stroke-width="1.5" opacity=".64">
+ <path d="M52 212h-9V98h61m253 99h59V87h-37" stroke-dasharray="4 6"/><circle cx="44" cy="98" r="4"/><circle cx="415" cy="198" r="4"/>
+ <path d="M95 42v24M83 54h24M374 238v22m-11-11h22M352 38v14m-7-7h14" stroke-width="3"/>
+</g>
+<g transform="rotate(-8 220 160)" filter="url(#shade)">
+ <path d="M94 100q0-14 14-14h58l19 21h141q14 0 14 14v126H94z" fill="hsl(162,59%,37%)" stroke="hsl(162,53%,60%)"/>
+ <rect x="145" y="52" width="167" height="190" rx="12" fill="hsl(162,27%,76%)" transform="rotate(-7 228 147)"/>
+ <g transform="rotate(16 240 137)" filter="url(#shade)">
+ <path d="M153 39q0-13 13-13h151l25 25v171H153z" fill="url(#paper)"/>
+ <path d="M317 26v19q0 6 6 6h19" fill="hsl(162,32%,78%)"/>
+ <g fill="hsl(162,60%,22%)"><rect x="173" y="48" width="60" height="8" rx="3"/><rect x="173" y="64" width="40" height="4" rx="2" opacity=".42"/></g>
+ <path stroke="hsl(162,22%,78%)" d="M173 82h149M173 147h149"/>
+ <path d="M174 98h69m-69 17h84m-84 17h49m63-34h34m-25 17h25m-39 17h39" stroke="hsl(162,18%,61%)" stroke-width="6" stroke-linecap="round"/>
+ <path d="M175 162h48m51 0h45" stroke="hsl(162,60%,22%)" stroke-width="7" stroke-linecap="round"/>
+ <circle cx="290" cy="56" r="16" fill="hsl(162,42%,87%)"/><path d="M284 49h13m-13 5h13m-7-5q11 10-5 10l8 7" stroke="hsl(162,60%,22%)" stroke-width="2"/>
+ </g>
+ <path d="M93 140q-2-13 12-13h75l17 16h142q12 0 11 13l-8 95q-1 13-15 13H113q-14 0-14-14z" fill="url(#tab)" stroke="hsl(162,78%,84%)" stroke-width="1.6"/>
+ <path d="M122 163h52m-51 12h31" stroke="hsl(162,100%,94%)" stroke-width="5" stroke-linecap="round"/>
+ <path d="M232 157h101" opacity=".36" stroke="white" stroke-width="2"/>
+</g>
+<g filter="url(#shade)"><circle cx="320" cy="222" r="47" fill="url(#coin)" stroke="hsl(162,100%,94%)" stroke-width="2"/><circle cx="320" cy="222" r="39" stroke="hsl(162,35%,39%)"/><path d="m302 223 12 12 24-27" stroke="hsl(162,54%,20%)" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></g>
+</svg>

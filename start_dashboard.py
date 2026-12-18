@@ -8,13 +8,13 @@ import time
 import webbrowser
 
 ADDRESS = "127.0.0.1:8000"
-URL = f"http://{ADDRESS}/"
+URL = "http://localhost:8000/"
 
 
 def dashboard_ready():
     connection = http.client.HTTPConnection(ADDRESS, timeout=2)
     try:
-        connection.request("GET", "/")
+        connection.request("GET", "/login/", headers={"Host": "localhost:8000"})
         response = connection.getresponse()
         if response.status == 200 and b"<title>Folio" in response.read(4096):
             return True
