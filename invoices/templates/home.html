@@ -1,0 +1,48 @@
+{% load static %}<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Folio · Amazon invoice extractor</title>
+<link rel="stylesheet" href="{% static 'app.css' %}">
+<header><nav><strong><i>▤</i> Folio</strong><span>Invoice workspace</span><small>● &nbsp; Private session</small></nav></header>
+<main>
+<div class="heading"><div><label>AMAZON INVOICES</label><h1>Invoice dashboard</h1></div>
+<a class="button {% if not rows %}disabled{% endif %}" {% if rows %}href="/excel/"{% endif %}>↓ &nbsp; Export Excel</a></div>
+<form method="post" enctype="multipart/form-data">{% csrf_token %}
+<svg width="118" height="116" viewBox="0 0 118 116" aria-hidden="true">
+<circle cx="58" cy="58" r="53" fill="#c6eadc"/>
+<g transform="rotate(-12 55 60)"><rect x="25" y="17" width="62" height="80" rx="7" fill="#ffb45b"/></g>
+<g transform="rotate(7 62 58)"><rect x="34" y="14" width="61" height="84" rx="6" fill="white" stroke="#175449" stroke-width="2"/>
+<path stroke="#87aca0" stroke-width="4" d="M45 49h39M45 60h29M45 71h35M45 82h19"/><text x="45" y="39" font-size="21" fill="#165949">₹</text></g>
+<circle cx="91" cy="84" r="19" fill="#08745b"/><path d="M91 94V74m-8 8 8-8 8 8" fill="none" stroke="white" stroke-width="3"/></svg>
+<div><h2 id="status">Drop your invoices here</h2><p>Text-based PDFs · Up to 25 files · 10 MB and 100 pages each</p>
+<input required type="file" name="files" id="files" multiple accept=".pdf" hidden>
+<button type="button" onclick="files.click()">Choose PDFs</button> <button id="scan" hidden>Scan invoices →</button></div></form>
+{% for m in messages %}<p role="alert">{{ m }}</p>{% endfor %}
+<section>{% for title in '123' %}<article>{% if title == '1' %}Unique invoices<b>{{ rows|length }}</b>{% elif title == '2' %}Duplicates skipped<b>{{ duplicates }}</b>{% else %}Invoice total<b>₹{{ total|floatformat:"2g" }}</b>{% endif %}</article>{% endfor %}</section>
+<div class="panel"><div class="bar"><button class="active" onclick="tab(this,0)">Invoices</button><button onclick="tab(this,1)">File history</button><input type="search" placeholder="Search records…" aria-label="Search records"></div>
+<div class="scroll"><table><thead><tr><th>Invoice number<th>Invoice date<th>Seller<th>Tax<th>Total<th>Details</thead><tbody>
+{% for row in rows %}{% with d=row.data %}<tr><td>{{ d.number }}<td>{{ d.issued }}<td>{{ d.seller }}<td>₹{{ d.tax }}<td>₹{{ d.total }}<td><button onclick="this.nextElementSibling.showModal()">View ↗</button>
+<dialog><button onclick="this.parentElement.close()">Close ×</button><h2>{{ d.number }}</h2>
+<dl>{% for key,value in d.items %}<dt>{{ key|capfirst }}</dt><dd>{{ value|default:"—" }}</dd>{% endfor %}</dl><a href="/pdf/{{ row.upload_id }}/">Download PDF</a></dialog>
+{% endwith %}{% empty %}<tr><td colspan="6" class="empty">Your extracted invoices will appear here.</td>{% endfor %}</tbody></table>
+<table hidden><thead><tr><th>PDF<th>Uploaded<th>Folder<th>New<th>Skipped</thead><tbody>
+{% for u in uploads %}<tr><td><a href="/pdf/{{ u.id }}/">{{ u.name }}</a><td>{{ u.created|date:"d M Y, H:i" }}<td>{% if u.rows.all %}Scanned{% else %}Duplicate{% endif %}<td>{{ u.rows.all|length }}<td>{{ u.repeated }}
+{% empty %}<tr><td colspan="5" class="empty">No files uploaded yet.</td>{% endfor %}</tbody></table></div></div>
+<p>History is tied to this browser session. Download your Excel file before the session expires.</p></main>
+<script>
+const form=document.querySelector('form'), files=document.querySelector('#files'), scan=document.querySelector('#scan'), search=document.querySelector('[type=search]')
+function selected(){
+ const n=files.files.length, valid=n && n<=25 && [...files.files].every(f=>f.size<=10485760 && /\.pdf$/i.test(f.name))
+ document.querySelector('#status').textContent=valid?(n===1?files.files[0].name:n+' PDFs selected'):'Choose up to 25 PDFs under 10 MB each'
+ scan.hidden=!valid
+}
+files.onchange=selected
+form.ondragover=e=>{e.preventDefault();form.classList.add('over')}
+form.ondragleave=()=>form.classList.remove('over')
+form.ondrop=e=>{e.preventDefault();form.classList.remove('over');files.files=e.dataTransfer.files;selected()}
+form.onsubmit=()=>{scan.disabled=true;scan.textContent='Scanning…'}
+function tab(btn,i){
+ document.querySelector('.active').classList.remove('active');btn.classList.add('active')
+ document.querySelectorAll('table').forEach((t,j)=>t.hidden=i!==j)
+}
+search.oninput=()=>document.querySelectorAll('tbody tr').forEach(r=>r.hidden=!r.textContent.toLowerCase().includes(search.value.toLowerCase()))
+</script></html>
