@@ -14,3 +14,25 @@ class Invoice(models.Model):
     identity = models.CharField(max_length=180, unique=True)
     data = models.JSONField()
 
+
+
+    @property
+    def details(self):
+        labels = {
+            "number": "Invoice number",
+            "issued": "Invoice issued",
+            "order": "Order ID",
+            "seller": "Seller name",
+            "gst": "Seller's GST",
+            "buyer": "Buyer's GST",
+            "billing": "Billing address",
+            "rates": "Tax rates",
+            "date": "Order date",
+            "net": "Net amount",
+            "tax": "Tax amount",
+            "IGST": "IGST amount",
+            "CGST": "CGST amount",
+            "SGST": "SGST amount",
+            "total": "Total amount",
+        }
+        return [(labels.get(key, key), value) for key, value in self.data.items()]

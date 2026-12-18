@@ -1,36 +1,55 @@
-"""Run the dashboard locally with a dedicated loopback port."""
+"""Start Django with automatic reload, or reuse the running Folio dashboard."""
 import http.client
-import os
+from pathlib import Path
+import subprocess
+import sys
 import threading
+import time
 import webbrowser
 
-os.environ.setdefault("DJANGO_SETTINGS_MODULE", "portal.settings")
-
-import django
-from django.core.servers.basehttp import ThreadedWSGIServer, WSGIRequestHandler
-from django.contrib.staticfiles.handlers import StaticFilesHandler
-from django.core.wsgi import get_wsgi_application
+ADDRESS = "127.0.0.1:8000"
+URL = f"http://{ADDRESS}/"
 
 
-def open_dashboard(port):
-    with_connection = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+def dashboard_ready():
+    connection = http.client.HTTPConnection(ADDRESS, timeout=2)
     try:
-        with_connection.request("GET", "/")
-        response = with_connection.getresponse()
-        if response.status == 200 and b"Folio" in response.read():
-            webbrowser.open(f"http://127.0.0.1:{port}/")
+        connection.request("GET", "/")
+        response = connection.getresponse()
+        if response.status == 200 and b"<title>Folio" in response.read(4096):
+            return True
+        return None
+    except ConnectionRefusedError:
+        return False
+    except (OSError, http.client.HTTPException):
+        return None
     finally:
-        with_connection.close()
+        connection.close()
+
+
+def open_when_ready():
+    for _ in range(60):
+        if dashboard_ready():
+            webbrowser.open(URL)
+            return
+        time.sleep(0.5)
+    print(f"Dashboard not ready. Check the server output and open {URL} manually.")
+
+
+def main():
+    ready = dashboard_ready()
+    if ready:
+        webbrowser.open(URL)
+        return 0
+    if ready is None:
+        print(f"Cannot reach Folio on {URL}. Check the process using port 8000.")
+        return 1
+    threading.Thread(target=open_when_ready, daemon=True).start()
+    return subprocess.call(
+        [sys.executable, "manage.py", "runserver", ADDRESS],
+        cwd=Path(__file__).resolve().parent,
+    )
 
 
 if __name__ == "__main__":
-    app = StaticFilesHandler(get_wsgi_application())
-    with ThreadedWSGIServer(("127.0.0.1", 0), WSGIRequestHandler) as server:
-        server.set_app(app)
-        port = server.server_port
-        print(f"Dashboard: http://127.0.0.1:{port}/  Keep this terminal open. Ctrl+C to stop.")
-        threading.Thread(target=open_dashboard, args=(port,), daemon=True).start()
-        try:
-            server.serve_forever()
-        except KeyboardInterrupt:
-            pass
+    sys.exit(main())

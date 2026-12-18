@@ -9,4 +9,5 @@ urlpatterns = [
     path("upload/<int:pk>/delete/", views.delete_scan, {"whole_file": True}, name="delete_upload"),
     path("excel/", views.excel),
     path("pdf/<int:pk>/", views.pdf),
+    path("invoice/<int:pk>/preview/", views.preview, name="invoice_preview"),
 ]

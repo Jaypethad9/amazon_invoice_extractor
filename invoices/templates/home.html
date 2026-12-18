@@ -1,7 +1,7 @@
 {% load static %}<!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Folio · Amazon invoice extractor</title>
-<link rel="stylesheet" href="{% static 'app.css' %}">
+<link rel="stylesheet" href="{% static 'app.css' %}?v=preview-2">
 <header><nav><strong><i>▤</i> Folio</strong><span>Invoice workspace</span><small>● &nbsp; Private session</small></nav></header>
 <main>
 <div class="heading"><div><label>AMAZON INVOICES</label><h1>Invoice dashboard</h1></div>
@@ -17,12 +17,10 @@
 <input required type="file" name="files" id="files" multiple accept=".pdf" hidden>
 <button type="button" onclick="files.click()">Choose PDFs</button> <button id="scan" hidden>Scan invoices →</button></div></form>
 {% for m in messages %}<p role="alert">{{ m }}</p>{% endfor %}
-<section>{% for title in '123' %}<article>{% if title == '1' %}Unique invoices<b>{{ rows|length }}</b>{% elif title == '2' %}Duplicates skipped<b>{{ duplicates }}</b>{% else %}Invoice total<b>₹{{ total|floatformat:"2g" }}</b>{% endif %}</article>{% endfor %}</section>
+<section>{% for title in '123' %}<article>{% if title == '1' %}Unique invoices<b>{{ rows|length }}</b>{% elif title == '2' %}Duplicates skipped<b>{{ duplicates }}</b>{% else %}Total amount<b>₹{{ total|floatformat:"2g" }}</b>{% endif %}</article>{% endfor %}</section>
 <div class="panel"><div class="bar"><button class="active" onclick="tab(this,0)">Invoices</button><button onclick="tab(this,1)">File history</button><input type="search" placeholder="Search records…" aria-label="Search records"></div>
-<div class="scroll"><table><thead><tr><th>Invoice number<th>Invoice date<th>Seller<th>Tax<th>Total<th>Actions</thead><tbody>
-{% for row in rows %}{% with d=row.data %}<tr><td>{{ d.number }}<td>{{ d.issued }}<td>{{ d.seller }}<td>₹{{ d.tax }}<td>₹{{ d.total }}<td><button onclick="this.nextElementSibling.showModal()">View ↗</button>
-<dialog><button onclick="this.parentElement.close()">Close ×</button><h2>{{ d.number }}</h2>
-<dl>{% for key,value in d.items %}<dt>{{ key|capfirst }}</dt><dd>{{ value|default:"—" }}</dd>{% endfor %}</dl><a href="/pdf/{{ row.upload_id }}/">Download PDF</a></dialog>
+<div class="scroll"><table><thead><tr><th>Invoice number<th>Invoice issued<th>Seller name<th>Tax amount<th>Total amount<th>Actions</thead><tbody>
+{% for row in rows %}{% with d=row.data %}<tr><td>{{ d.number }}<td>{{ d.issued }}<td>{{ d.seller }}<td>₹{{ d.tax }}<td>₹{{ d.total }}<td><button aria-controls="details-{{ row.pk }}" onclick="openInvoice(this)" >View ↗</button>
 <button class="remove" data-url="{% url 'delete_invoice' row.pk %}" data-warning="Delete invoice {{ d.number }}? {% if row.upload.rows.all|length > 1 %}The shared PDF will still contain this invoice and remain available for the other records.{% else %}This also deletes the stored PDF {{ row.upload.name }}.{% endif %}" onclick="confirmRemoval(this)">Delete</button>
 <a href="{% url 'edit_invoice' row.pk %}">Edit</a>
 {% endwith %}{% empty %}<tr><td colspan="6" class="empty">Your extracted invoices will appear here.</td>{% endfor %}</tbody></table>
@@ -30,6 +28,15 @@
 {% for u in uploads %}<tr><td><a href="/pdf/{{ u.id }}/">{{ u.name }}</a><td>{{ u.created|date:"d M Y, H:i" }}<td>{% if u.rows.all %}Scanned{% else %}Duplicate{% endif %}<td>{{ u.rows.all|length }}<td>{{ u.repeated }}
 <td><button class="remove" data-url="{% url 'delete_upload' u.pk %}" data-warning="Delete {{ u.name }} and all {{ u.rows.all|length }} invoice records linked to this upload?" onclick="confirmRemoval(this)">Delete file</button>
 {% empty %}<tr><td colspan="6" class="empty">No files uploaded yet.</td>{% endfor %}</tbody></table></div></div>
+{% for row in rows %}
+<dialog id="details-{{ row.pk }}" class="invoice-details" aria-labelledby="invoice-{{ row.pk }}">
+<div><h2 id="invoice-{{ row.pk }}">{{ row.data.number }}</h2><button onclick="this.closest('dialog').close()">Close ×</button></div>
+<div class="comparison">
+{% include "preview.html" with invoice=row %}
+<div class="extracted"><strong>Extracted details</strong>
+<dl tabindex="0"  aria-label="Invoice details">{% for key,value in row.details %}<dt>{{ key|capfirst }}</dt><dd>{{ value|default:"—" }}</dd>{% endfor %}</dl></div></div>
+<a href="/pdf/{{ row.upload_id }}/">Download PDF</a></dialog>
+{% endfor %}
 <dialog id="remove" aria-labelledby="remove-title">
 <h2 id="remove-title">Confirm deletion</h2><p></p>
 <form method="post">{% csrf_token %}
@@ -45,7 +52,14 @@
 <button type="button" onclick="this.closest('dialog').close()">Cancel</button>
 <button class="danger" name="confirm" value="delete">Delete all scans</button>
 </form></dialog></main>
+<script src="{% static 'preview.js' %}"></script>
 <script>
+function openInvoice(button){
+ const dialog = document.getElementById(button.getAttribute('aria-controls'))
+ dialog.showModal()
+ dialog.querySelector('dl').scrollTop = 0
+ dialog.onclose = mountPreview(dialog.querySelector('.original'))
+}
 const form=document.querySelector('form'), files=document.querySelector('#files'), scan=document.querySelector('#scan'), search=document.querySelector('[type=search]')
 function confirmRemoval(button){
  const modal=document.querySelector('#remove')
@@ -63,9 +77,19 @@ form.ondragover=e=>{e.preventDefault();form.classList.add('over')}
 form.ondragleave=()=>form.classList.remove('over')
 form.ondrop=e=>{e.preventDefault();form.classList.remove('over');files.files=e.dataTransfer.files;selected()}
 form.onsubmit=()=>{scan.disabled=true;scan.textContent='Scanning…'}
+document.querySelectorAll('.scroll table').forEach(table=>{
+ const headers=table.tHead.rows[0].cells
+ table.querySelectorAll('tbody td:not(:last-child)').forEach(cell=>{
+   cell.dataset.label=headers[cell.cellIndex].textContent
+ })
+})
 function tab(btn,i){
  document.querySelector('.active').classList.remove('active');btn.classList.add('active')
  document.querySelectorAll('table').forEach((t,j)=>t.hidden=i!==j)
 }
-search.oninput=()=>document.querySelectorAll('tbody tr').forEach(r=>r.hidden=!r.textContent.toLowerCase().includes(search.value.toLowerCase()))
+search.oninput=()=>document.querySelectorAll('tbody tr').forEach(row=>{
+ const id=row.querySelector('[aria-controls]')?.getAttribute('aria-controls')
+ const details=id ? document.getElementById(id).textContent : ''
+ row.hidden=!(row.textContent+details).toLowerCase().includes(search.value.toLowerCase())
+})
 </script></html>

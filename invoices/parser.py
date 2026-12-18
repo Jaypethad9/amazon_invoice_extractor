@@ -13,6 +13,28 @@ def amount(value):
     return Decimal(value.replace(",", ""))
 
 
+def render_page(file, data, requested):
+    with pdf_lock, fitz.open(stream=file.read(), filetype="pdf") as doc:
+        if requested is None:
+            page = 1
+            for candidate in doc:
+                text = candidate.get_text()
+                match = re.search(r"Invoice Number\s*:\s*([\w/-]+)", text, re.I)
+                if match and match[1].casefold() == data["number"].casefold():
+                    page = candidate.number + 1
+                    break
+                if data.get("order") and data["order"] in text and match:
+                    page = candidate.number + 1
+        else:
+            page = int(requested)
+        if not 1 <= page <= len(doc):
+            raise ValueError
+        source = doc[page - 1]
+        scale = 2200 / max(source.rect.width, source.rect.height, 1)
+        pixels = source.get_pixmap(matrix=fitz.Matrix(scale, scale), alpha=False)
+        return pixels.tobytes("png"), page, len(doc)
+
+
 def extract(file):
     with pdf_lock, fitz.open(stream=file.read(), filetype="pdf") as doc:
         if doc.needs_pass or len(doc) > 100:

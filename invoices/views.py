@@ -6,7 +6,7 @@ from django.contrib import messages
 from django.db import connection, transaction, IntegrityError
 from django.views.decorators.http import require_POST
 from django.views.decorators.cache import never_cache
-from django.http import FileResponse
+from django.http import FileResponse, Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils.timezone import localtime
 from openpyxl import Workbook
@@ -15,7 +15,7 @@ from openpyxl.utils import get_column_letter
 
 from .forms import InvoiceForm
 from .models import Invoice, Upload
-from .parser import extract
+from .parser import extract, render_page
 
 
 def workspace(request):
@@ -131,6 +131,21 @@ def home(request):
                   total=sum(Decimal(r.data["total"]) for r in rows)))
 
 
+@never_cache
+def preview(request, pk):
+    invoice = get_object_or_404(Invoice.objects.select_related("upload"),
+                                pk=pk, upload__owner=workspace(request))
+    try:
+        with invoice.upload.pdf.open("rb") as source:
+            image, page, count = render_page(source, invoice.data, request.GET.get("page"))
+    except (ValueError, RuntimeError, OSError) as error:
+        raise Http404("Page unavailable") from error
+    response = HttpResponse(image, content_type="image/png")
+    response["X-Page"] = page
+    response["X-Page-Count"] = count
+    return response
+
+
 def pdf(request, pk):
     upload = get_object_or_404(Upload, owner=workspace(request), pk=pk)
     return FileResponse(upload.pdf.open(), as_attachment=True, filename=upload.name)
@@ -141,10 +156,10 @@ def excel(request):
     book = Workbook()
     sheet = book.active
     sheet.title = "Invoices"
-    sheet.append(["No.", "Invoice number", "Month", "Order date", "Invoice date",
-                  "Order number", "Seller", "Seller GSTIN", "Buyer GSTIN", "Billing address",
-                  "First product", "Tax rates", "Net", "Tax", "IGST", "CGST", "SGST",
-                  "Total", "File", "Uploaded (IST)"])
+    sheet.append(["No.", "Invoice number", "Month", "Order date", "Invoice issued",
+                  "Order ID", "Seller name", "Seller's GST", "Buyer's GST", "Billing address",
+                  "First product", "Tax rates", "Net amount", "Tax amount", "IGST amount", "CGST amount", "SGST amount",
+                  "Total amount", "File", "Uploaded (IST)"])
     keys = "number month date issued order seller gst buyer billing description rates".split()
     records = Invoice.objects.filter(upload__owner=workspace(request)).select_related("upload").order_by("id")
     for i, record in enumerate(records.iterator(), 1):

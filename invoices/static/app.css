@@ -36,3 +36,99 @@ td:last-child>button{padding:9px}
 #save-confirmation p{line-height:1.55;margin:12px 0 24px}
 .save-actions{display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap}
 #keep-editing{background:#eef4f1;color:#24433b}
+.invoice-details[open] {
+  display: flex;
+  flex-direction: column;
+  width: min(660px, 94%);
+  max-height: 88vh;
+  max-height: 88dvh;
+  padding: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  overflow: hidden;
+}
+.invoice-details > div, .invoice-details > a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-shrink: 0;
+  padding: 16px 22px;
+}
+.invoice-details button {flex: none; background: #eef6f2}
+.invoice-details dl {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2.2fr);
+  gap: 16px;
+  line-height: 1.5;
+  margin: 0 6px;
+  padding: 18px;
+  border-block: 1px solid #dfe7e3;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+.invoice-details dd {white-space: pre-line}
+.invoice-details dl::-webkit-scrollbar {width: 10px}
+.invoice-details dl::-webkit-scrollbar-track {background: #edf5f1; border-radius: 10px}
+.invoice-details dl::-webkit-scrollbar-thumb {
+  background: #509781;
+  border: 2px solid #edf5f1;
+  border-radius: 10px;
+}
+.invoice-details dl::-webkit-scrollbar-thumb:hover {background: #096851}
+@supports not selector(::-webkit-scrollbar) {
+  .invoice-details dl {scrollbar-width: thin; scrollbar-color: #509781 #edf5f1}
+}
+@media (max-width: 520px) {
+  .invoice-details dl {grid-template-columns: minmax(0, 1fr); gap: 3px}
+  .invoice-details dd:not(:last-child) {margin-bottom: 12px}
+}
+html:has(.invoice-details[open]) {overflow: hidden}
+.invoice-details dl {min-height: 0; min-width: 0; overflow-x: hidden; overflow-y: auto}
+.invoice-details :is(dt,dd,h2) {min-width: 0; max-width: 100%; overflow-wrap: anywhere}
+.scroll :is(th,td) {overflow-wrap: anywhere}
+.scroll td:last-child {white-space: normal}
+@media (max-width: 850px) {
+  .scroll table:not([hidden]), .scroll tbody {display: block}
+  .scroll thead {display: none}
+  .scroll tbody tr:not([hidden]) {display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); padding: 12px; border-top: 1px solid #dfe7e3}
+  .scroll td {padding: 6px; border: 0}
+  .scroll td:last-child {grid-column: 1/-1}
+  .scroll td[data-label]::before {content: attr(data-label); display: block; color: #61736e; font-size: 12px; font-weight: 400}
+}
+.invoice-details[open] {width:min(1440px,96vw);height:94dvh;max-height:94dvh}
+.invoice-details > .comparison {
+  display:grid;grid-template-columns:minmax(0, 1.35fr) minmax(0, 1fr);
+  grid-template-rows:minmax(0,1fr);padding:0;flex:1;min-height:0;align-items:stretch;
+  border-block:1px solid #dfe7e3
+}
+.original,.extracted {display:flex;flex-direction:column;min-height:0;min-width:0}
+.comparison strong {font-size:15px;letter-spacing:0}
+.pager,.extracted>strong {display:flex;align-items:center;min-height:48px;padding:0 16px;gap:8px;background:#f4f8f6}
+.pager strong {margin-right:auto}
+.pager small {margin:0;color:#24433b}
+.pager button {padding:5px 10px;font-size:18px;background:white}
+.pager button:disabled {opacity:.4;cursor:default}
+.paper {overflow-y:auto;overflow-x:hidden;flex:1;background:#dce6e2;padding:10px;scrollbar-color:#509781 #edf5f1;scrollbar-width:thin}
+.paper img:not([hidden]) {display:block;width:100%;height:auto;box-shadow:0 2px 8px #10393222}
+.comparison dl {border:none}
+@media(max-width:850px) {
+ .invoice-details > .comparison {grid-template-columns:minmax(0,1fr);grid-template-rows:repeat(2,minmax(0,1fr))}
+ .invoice-details > div:first-child,.invoice-details > a {padding:7px 14px}
+ .pager,.extracted>strong {min-height:36px;padding:0 10px}
+}
+main.editor {width:min(1480px,96%);max-width:none}
+.editor .heading {margin:20px 0 14px}
+.edit-layout {display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);align-items:start;gap:18px}
+.edit-layout .original {position:sticky;top:12px;height:calc(100dvh - 24px);max-height:1050px;border-radius:14px;overflow:hidden;border:1px solid #dfe7e3}
+.edit-layout .pager strong {font-size:15px;letter-spacing:0}
+.edit-layout form {padding:22px;gap:16px}
+.edit-layout form>div {min-width:0}
+@media(max-width:1050px) {
+ .edit-layout form {grid-template-columns:minmax(0,1fr)}
+}
+@media(max-width:800px) {
+ .edit-layout {grid-template-columns:minmax(0,1fr);gap:12px}
+ .edit-layout .original {top:0;height:40dvh;z-index:1;box-shadow:0 4px 10px #10393218}
+ .edit-layout :is(input,textarea,button) {scroll-margin-top:42dvh}
+ .editor .heading {margin:12px 0}
+}

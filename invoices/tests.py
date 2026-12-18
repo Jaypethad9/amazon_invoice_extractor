@@ -102,3 +102,21 @@ class Workflow(TestCase):
             self.assertEqual(sheet["G2"].value, "Corrected seller")
             self.assertEqual(sheet["N2"].value, 18)
             self.assertEqual(sheet["R2"].value, 118.5)
+
+    def test_preview(self):
+        with TemporaryDirectory() as folder, self.settings(MEDIA_ROOT=folder):
+            with (settings.BASE_DIR / "all_invoice.pdf").open("rb") as pdf:
+                self.client.post("/", {"files": pdf})
+            invoice = Invoice.objects.get(data__number="IN-118")
+            url = f"/invoice/{invoice.pk}/preview/"
+            self.assertContains(self.client.get("/"), url)
+            edit = self.client.get(f"/invoice/{invoice.pk}/edit/")
+            self.assertContains(edit, f'data-src="{url}"')
+            self.assertContains(edit, "preview.js")
+            self.assertEqual(Client().get(url).status_code, 404)
+            response = self.client.get(url)
+            self.assertEqual(response["X-Page"], "3")
+            self.assertEqual(response["X-Page-Count"], "21")
+            self.assertTrue(response.content.startswith(b"\x89PNG"))
+            self.assertEqual(self.client.get(url, {"page": 4})["X-Page"], "4")
+            self.assertEqual(self.client.get(url, {"page": 22}).status_code, 404)

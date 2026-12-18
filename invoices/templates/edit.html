@@ -1,11 +1,13 @@
 {% load static %}<!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Edit invoice · Folio</title>
-<link rel="stylesheet" href="{% static 'app.css' %}">
+<link rel="stylesheet" href="{% static 'app.css' %}?v=preview-2">
 <header><nav><strong>Folio</strong><span>Invoice workspace</span></nav></header>
 <main class="editor">
 <div class="heading"><div><a href="/">← Invoices</a><h1>Edit invoice</h1></div>
 <a href="/pdf/{{ invoice.upload_id }}/">Download original PDF</a></div>
+<div class="edit-layout">
+{% include "preview.html" %}
 <form method="post" class="panel">{% csrf_token %}
 {{ form.non_field_errors }}
 {% for field in form %}
@@ -16,7 +18,7 @@
 <output aria-live="polite"></output>
 <div><a href="/">Cancel</a> <button>Save changes</button></div>
 </footer>
-</form></main>
+</form></div></main>
 <dialog id="save-confirmation" aria-labelledby="save-title" aria-describedby="save-description">
 <h2 id="save-title">Save changes to invoice <span id="invoice-number"></span>?</h2>
 <p id="save-description">This will update the saved invoice and future Excel exports.</p>
@@ -32,7 +34,9 @@
 </div>
 </dialog>
 {{ invoice.data|json_script:"saved-invoice" }}
+<script src="{% static 'preview.js' %}"></script>
 <script>
+mountPreview(document.querySelector('.original'))
 const saved = JSON.parse(document.getElementById('saved-invoice').textContent)
 const editor = document.querySelector('form')
 const confirmation = document.getElementById('save-confirmation')
@@ -90,8 +94,8 @@ function reviewChanges(){
    compare('Month', saved.month, new Date(2000,month-1,1).toLocaleString('en',{month:'long'}))
  }
  const {tax,total} = amounts()
- compare('Tax',money(Math.round(Number(saved.tax)*100)),money(tax))
- compare('Invoice total',money(Math.round(Number(saved.total)*100)),money(total))
+ compare('Tax amount',money(Math.round(Number(saved.tax)*100)),money(tax))
+ compare('Total amount',money(Math.round(Number(saved.total)*100)),money(total))
  const unchanged = body.rows.length === 0
  document.getElementById('change-list').hidden = unchanged
  confirmSave.hidden = unchanged
@@ -101,7 +105,7 @@ function reviewChanges(){
 function preview(){
  const {tax,total} = amounts()
  document.querySelector('output').textContent = Number.isFinite(total)
-   ? 'Tax '+money(tax)+' · Total '+money(total) : 'Complete all four amounts to see totals.'
+   ? 'Tax amount '+money(tax)+' · Total amount '+money(total) : 'Complete all four amounts to see totals.'
 }
 editor.addEventListener('input',preview)
 preview()
