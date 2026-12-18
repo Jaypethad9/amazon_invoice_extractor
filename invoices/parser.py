@@ -15,7 +15,7 @@ def amount(value):
     return Decimal(value.replace(",", ""))
 
 
-def render_page(file, data, requested, *, webp=False):
+def render_page(file, data, requested, *, webp=False, width=None):
     with pdf_lock, fitz.open(stream=file.read(), filetype="pdf") as doc:
         if requested is None:
             page = 1
@@ -33,13 +33,15 @@ def render_page(file, data, requested, *, webp=False):
             raise ValueError
         source = doc[page - 1]
         scale = 2200 / max(source.rect.width, source.rect.height, 1)
+        if width is not None:
+            scale = min(scale, max(800, min(int(width), 1600)) / max(1, source.rect.width))
         pixels = source.get_pixmap(matrix=fitz.Matrix(scale, scale), alpha=False)
         if not webp:
             return pixels.tobytes("png"), page, len(doc)
         image = Image.frombytes("RGB", (pixels.width, pixels.height), pixels.samples)
         count = len(doc)
     output = BytesIO()
-    image.save(output, format="WEBP", lossless=True)
+    image.save(output, format="WEBP", lossless=True, method=0)
     return output.getvalue(), page, count
 
 

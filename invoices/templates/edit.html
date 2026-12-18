@@ -28,37 +28,30 @@
 <tbody id="changes"></tbody>
 </table>
 </div>
+<p class="outcome" role="status" hidden></p>
 <div class="save-actions">
 <button type="button" id="keep-editing" autofocus>Keep editing</button>
 <button type="button" class="button" id="confirm-save">Yes, save changes</button>
 </div>
 </dialog>
 {{ invoice.data|json_script:"saved-invoice" }}
-<script src="{% static 'preview.js' %}"></script>
+<script src="{% static 'preview.js' %}?v=3"></script>
 <script>
 mountPreview(document.querySelector('.original'))
 const saved = JSON.parse(document.getElementById('saved-invoice').textContent)
 const editor = document.querySelector('.editor form')
 const confirmation = document.getElementById('save-confirmation')
 const confirmSave = document.getElementById('confirm-save')
-let approved = false
+trackAction(confirmSave,'edit')
 editor.addEventListener('submit', event => {
- if (approved) return
+ confirmation.querySelector(".outcome").hidden=true
  event.preventDefault()
  document.getElementById('invoice-number').textContent = saved.number
  reviewChanges()
- showPanel(confirmation)
+ showPanel(confirmation,event.submitter)
 })
 document.getElementById('keep-editing').addEventListener('click', () => confirmation.close())
-confirmSave.addEventListener('click', () => {
- confirmation.close()
- approved = true
- try {
-   editor.requestSubmit()
- } finally {
-   approved = false
- }
-})
+confirmSave.onclick=()=>commitAction(editor,confirmSave,'Updating…',confirmation)
 const money = cents=>(cents/100).toLocaleString('en-IN',{style:'currency',currency:'INR'})
 function amounts(){
  const values = ['net','IGST','CGST','SGST'].map(k=>editor.elements[k].valueAsNumber)

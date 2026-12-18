@@ -6,7 +6,7 @@
 <title>Folio · {% block title %}{% endblock %}</title>
 <meta name="description" content="{% block description %}{% endblock %}">
 <link rel="icon" href="{% static 'folio.svg' %}?v=3" type="image/svg+xml">
-<link rel="stylesheet" href="{% static 'app.css' %}?v=studio-3">
+<link rel="stylesheet" href="{% static 'app.css' %}?v=studio-5">
 </head>
 <body id="top">
  {% include "icons.html" %}
@@ -17,12 +17,13 @@
 <form class="logout" method="post" action="/logout/">{% csrf_token %}<button><svg class="icon" aria-hidden="true"><use href="#ic-exit"/></svg>Log out</button></form>
 <details class="mobile-menu">
 <summary>Menu</summary>
-<div><a href="/">Dashboard</a><a href="/#upload">Upload PDFs</a><a href="/#invoices">Invoices</a><a href="/#history">File history</a></div>
+<div><a href="/#upload">Upload PDFs</a><a href="/#history">File history</a></div>
 </details>
 {% else %}
 {% if request.path == '/login/' %}<a class="nav-link" href="/register/">Create account ↗</a>{% else %}<a class="nav-link" href="/login/">Log in ↗</a>{% endif %}
 {% endif %}
 </nav></header>
+<script src="{% static 'interactions.js' %}"></script>
 {% block content %}{% endblock %}
 <footer class="site-footer">
 <div>© {% now "Y" %} Folio</div>
@@ -32,25 +33,6 @@
 <a href="#top">Back to top ↑</a>
 </footer>
 <script>
-// Keep the panel and all its overlapping contents on one opacity layer.
-const motionAllowed = matchMedia('(prefers-reduced-motion: no-preference)')
-const frameBudget = 1000 / 24
-function showPanel(panel){
- panel.showModal()
- if(!motionAllowed.matches || !panel.animate) return
- const fade=panel.animate([{opacity:0.76},{opacity:1}],{duration:160,easing:'ease-out'})
- let last=performance.now()
- function checkFrame(time){
-   if(fade.playState!=='running') return
-   if(!panel.open || !motionAllowed.matches || time-last>frameBudget){
-     fade.finish()
-     return
-   }
-   last=time
-   requestAnimationFrame(checkFrame)
- }
- requestAnimationFrame(checkFrame)
-}
 if(!CSS.supports('hanging-punctuation','first')){
  document.querySelectorAll('blockquote,dd,p,td').forEach(el=>{
    if(/^[“‘«"']/.test(el.textContent.trim())) el.classList.add('opening-quote')

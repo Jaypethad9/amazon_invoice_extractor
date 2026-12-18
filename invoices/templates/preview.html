@@ -1,4 +1,4 @@
-<div class="original" data-src="{% url 'invoice_preview' invoice.pk %}">
+<div class="original" data-upload="{{ invoice.upload_id }}" data-src="{% url 'invoice_preview' invoice.pk %}">
 <div class="pager"><strong>Original PDF</strong>
 <button type="button" aria-label="Previous page" disabled>←</button>
 <small aria-live="polite">Loading…</small>

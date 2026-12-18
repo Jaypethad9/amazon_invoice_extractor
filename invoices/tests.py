@@ -134,6 +134,11 @@ class Workflow(TestCase):
             original = Image.open(BytesIO(response.content))
             decoded = Image.open(BytesIO(compressed.content))
             self.assertIsNone(ImageChops.difference(original, decoded).getbbox())
+            scaled = self.client.get(url, {"width": 1000}, HTTP_ACCEPT="image/webp")
+            self.assertEqual(scaled["X-Page"], "3")
+            self.assertEqual(Image.open(BytesIO(scaled.content)).width, 1000)
+            self.assertIn("no-store", scaled["Cache-Control"])
+            self.assertEqual(self.client.get(url, {"width": "bad"}).status_code, 404)
 
     def test_navigation(self):
         from django.test import override_settings
@@ -308,3 +313,28 @@ class GoogleTests(TestCase):
             page = self.client.get(path, HTTP_HOST="localhost:8000")
             self.assertEqual(page["Referrer-Policy"], "strict-origin-when-cross-origin")
         self.assertEqual(self.client.get("/")["Referrer-Policy"], "same-origin")
+
+class InteractionTests(TestCase):
+    def test_confirmed_actions(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        self.client.force_login(User.objects.create_user("reviewer"))
+        def post(path, data):
+            return self.client.post(path, data, HTTP_ACCEPT="application/json")
+
+        with TemporaryDirectory() as folder, self.settings(MEDIA_ROOT=folder):
+            invalid = SimpleUploadedFile("bad.txt", b"not an invoice")
+            self.assertEqual(post("/", {"files": invalid}).status_code, 422)
+            with (settings.BASE_DIR / "all_format_pdf/AMD2-585523.pdf").open("rb") as pdf:
+                response = post("/", {"files": [pdf, SimpleUploadedFile("bad.txt", b"bad")]})
+            self.assertEqual(response.json()["title"], "Review needed")
+            record = Invoice.objects.get()
+            url = f"/invoice/{record.pk}/edit/"
+            self.assertEqual(post(url, {"number": "no"}).status_code, 422)
+            self.assertNotEqual(Invoice.objects.get().data["number"], "no")
+            result = post(url, dict(record.data, seller="Corrected"))
+            self.assertEqual(result.json()["title"], "Invoice updated")
+            self.assertEqual(Invoice.objects.get().data["seller"], "Corrected")
+            result = post(f"/invoice/{record.pk}/delete/", {"confirm": "delete"})
+            self.assertEqual(result.json()["title"], "File deleted")
+            self.assertFalse(Upload.objects.exists())
+            self.assertEqual(post("/reset/", {"confirm": "delete"}).json()["title"], "Scans cleared")

@@ -6,7 +6,7 @@ from django.contrib import messages
 from django.db import connection, transaction, IntegrityError
 from django.views.decorators.http import require_POST
 from django.views.decorators.cache import never_cache
-from django.http import FileResponse, Http404, HttpResponse
+from django.http import FileResponse, Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils.timezone import localtime
 from openpyxl import Workbook
@@ -29,6 +29,17 @@ def invoice_identity(owner, row):
                      row["number"].upper(), row["issued"] or row["date"]])
 
 
+def interactive(request):
+    return request.headers.get("Accept") == "application/json"
+
+
+def completed(request, message, title):
+    messages.success(request, message)
+    if interactive(request):
+        return JsonResponse({"title": title, "message": message})
+    return redirect("/")
+
+
 @never_cache
 def edit_invoice(request, pk):
     owner = workspace(request)
@@ -44,9 +55,16 @@ def edit_invoice(request, pk):
         except IntegrityError:
             form.add_error(None, "An invoice with this seller, number and date already exists.")
         else:
-            if updated:
-                messages.success(request, "Invoice saved. Export Excel to download the corrected version.")
-            return redirect("/")
+            if not updated:
+                raise Http404
+            return completed(request, f"Invoice {data['number']} updated. Your next Excel export will include the corrections.",
+                             "Invoice updated")
+    if interactive(request) and form.is_bound:
+        errors = []
+        for field, issues in form.errors.items():
+            label = form[field].label if field in form.fields else "Invoice"
+            errors.append(f"{label}: {' '.join(issues)}")
+        return JsonResponse({"error": " ".join(errors)}, status=422)
     return render(request, "edit.html", {"form": form, "invoice": invoice})
 
 
@@ -87,14 +105,16 @@ def delete_scan(request, pk, whole_file=False):
                 upload = get_object_or_404(uploads, rows__pk=pk)
                 upload.rows.get(pk=pk).delete()
                 if upload.rows.exists():
-                    messages.success(request, "Invoice deleted. The shared PDF remains available for its other invoices.")
-                    return redirect("/")
+                    return completed(request, "Invoice deleted. The shared PDF remains available for its other invoices.",
+                                     "Invoice deleted")
             upload.delete()
             upload.pdf.delete(save=False)
     except OSError:
+        if interactive(request):
+            return JsonResponse({"error": "Close the PDF and try deleting it again."}, status=409)
         messages.error(request, "Could not delete the PDF. Close it and try again.")
     else:
-        messages.success(request, "Stored PDF and its records deleted.")
+        return completed(request, "Stored PDF and its records deleted.", "File deleted")
     return redirect("/")
 
 
@@ -111,9 +131,11 @@ def reset_scans(request):
             for file in files:
                 file.delete(save=False)
     except OSError:
+        if interactive(request):
+            return JsonResponse({"error": "Reset incomplete. Some files may already be removed. Close open PDFs and retry."}, status=409)
         messages.error(request, "Reset incomplete. Close any open PDFs and retry. Some files may already be removed.")
     else:
-        messages.success(request, "Scan history and stored PDFs cleared.")
+        return completed(request, "Scan history and stored PDFs cleared.", "Scans cleared")
     return redirect("/")
 
 
@@ -122,8 +144,7 @@ def home(request):
     owner = workspace(request)
     if request.method == "POST":
         files = request.FILES.getlist("files")
-        if not files:
-            messages.error(request, "Choose at least one PDF to scan.")
+        errors = [] if files else ["Choose at least one PDF to scan."]
         added = skipped = 0
         for file in files:
             try:
@@ -131,11 +152,18 @@ def home(request):
                 added += new
                 skipped += duplicates
             except OSError:
-                messages.error(request, f"Could not store {file.name}. Try again.")
+                errors.append(f"Could not store {file.name}. Try again.")
             except (ValueError, RuntimeError, OverflowError):
-                messages.error(request, f"{file.name} — Unable to verify this PDF. Check its size, text and tax totals.")
+                errors.append(f"{file.name} — Unable to verify this PDF. Check its size, text and tax totals.")
+        if errors and not (added or skipped) and interactive(request):
+            return JsonResponse({"error": " ".join(errors)}, status=422)
+        for error in errors:
+            messages.error(request, error)
         if added or skipped:
-            messages.success(request, f"Scan complete. Invoices added: {added}. Duplicates skipped: {skipped}.")
+            summary = f"Scan complete. Invoices added: {added}. Duplicates skipped: {skipped}."
+            if errors:
+                summary += f" Files needing review: {len(errors)}."
+            return completed(request, summary, "Review needed" if errors else "Scan complete")
         return redirect("/")
     uploads = Upload.objects.filter(owner=owner).order_by("-id").prefetch_related("rows")
     rows = [row for upload in uploads for row in upload.rows.all()]
@@ -151,7 +179,8 @@ def preview(request, pk):
     webp = request.get_preferred_type(["image/png", "image/webp"]) == "image/webp"
     try:
         with invoice.upload.pdf.open("rb") as source:
-            image, page, count = render_page(source, invoice.data, request.GET.get("page"), webp=webp)
+            image, page, count = render_page(source, invoice.data, request.GET.get("page"),
+                                             webp=webp, width=request.GET.get("width"))
     except (ValueError, RuntimeError, OSError) as error:
         raise Http404("Page unavailable") from error
     response = HttpResponse(image, content_type="image/webp" if webp else "image/png")

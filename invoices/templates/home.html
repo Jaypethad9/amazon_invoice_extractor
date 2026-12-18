@@ -9,13 +9,13 @@
 <form id="upload" method="post" enctype="multipart/form-data">{% csrf_token %}
 <img src="{% static 'ledger.svg' %}?v=3" alt="" width="180" height="122">
 <div class="upload-copy">
+<p class="outcome" role="status" hidden></p>
 <h2 id="status" aria-live="polite">Drop your invoices here</h2>
 <p>Text-based PDFs only · Up to 25 files · 10 MB and 100 pages per file</p>
 </div>
 <input required type="file" name="files" id="files" multiple accept=".pdf" hidden>
 <div class="upload-actions">
-<button type="button" onclick="document.getElementById('files').click()"><svg class="icon" aria-hidden="true"><use href="#ic-upload"/></svg>Choose PDFs</button>
-<button id="scan" hidden>Scan invoices →</button>
+<button id="scan" type="button">Choose PDFs</button>
 <button id="clear" type="button" hidden>Clear selection</button>
 </div></form>
 {% for m in messages %}<p class="notice {{ m.tags }}" role="{% if m.tags == 'error' %}alert{% else %}status{% endif %}">{% if m.tags == "error" %}<strong>Action needed.</strong> {% endif %}{{ m }}</p>{% endfor %}
@@ -52,6 +52,7 @@
 <dialog id="remove" aria-labelledby="remove-title">
 <h2 id="remove-title">Confirm deletion</h2><p></p>
 <p class="warning">This is permanent. You cannot undo this deletion.</p>
+<p class="outcome" role="status" hidden></p>
 <form method="post">{% csrf_token %}
 <button type="button" autofocus onclick="this.closest('dialog').close()">Cancel</button>
 <button class="remove" name="confirm" value="delete">Delete permanently</button>
@@ -62,15 +63,16 @@
 <h2 id="reset-title">Delete all scans?</h2>
 <p class="warning">This cannot be undone. Download any records you want to keep first.</p>
 <p>This deletes your account’s invoice records, scanned PDFs and duplicate PDFs. Files on your computer and previously downloaded spreadsheets stay unchanged.</p>
+<p class="outcome" role="status" hidden></p>
 <form method="post" action="/reset/">{% csrf_token %}
 <button type="button" onclick="this.closest('dialog').close()">Cancel</button>
 <button class="danger" name="confirm" value="delete">Delete all scans</button>
 </form></dialog></main>
-<script src="{% static 'preview.js' %}"></script>
+<script src="{% static 'preview.js' %}?v=3"></script>
 <script>
 function openInvoice(button){
  const dialog = document.getElementById(button.getAttribute('aria-controls'))
- showPanel(dialog)
+ dialog.showModal()
  dialog.querySelector('dl').scrollTop = 0
  dialog.onclose = mountPreview(dialog.querySelector('.original'))
 }
@@ -79,30 +81,46 @@ function confirmRemoval(button){
  const modal=document.querySelector('#remove')
  modal.querySelector('p').textContent=button.dataset.warning
  modal.querySelector('form').action=button.dataset.url
- showPanel(modal)
+ modal.querySelector(".outcome").hidden=true
+ showPanel(modal,button)
+}
+trackAction(scan,'upload')
+scan.onclick=()=>{
+ if (scan.dataset.state==='ready') form.requestSubmit()
+ else files.click()
+}
+for(const dialog of document.querySelectorAll('#remove,#reset')){
+ const action=dialog.querySelector('form')
+ const submit=action.querySelector('[name=confirm]')
+ trackAction(submit,'trash')
+ action.onsubmit=event=>{
+   event.preventDefault()
+   commitAction(action,submit,'Deleting…',dialog)
+ }
 }
 function selected(){
+ if(form.dataset.busy) return
+ form.querySelector('.outcome').hidden=true
  const n=files.files.length, valid=n && n<=25 && [...files.files].every(f=>f.size<=10485760 && /\.pdf$/i.test(f.name))
  document.querySelector('#status').textContent=valid?(n===1?files.files[0].name:n+' PDFs selected'):'Choose up to 25 PDFs under 10 MB each'
- scan.hidden=!valid
+ buttonState(scan,valid?'ready':'idle',valid?'Scan invoices':'Choose PDFs',durationFor('select',185))
  document.getElementById('clear').hidden=!n
 }
 document.getElementById('clear').onclick=()=>{
  files.value=''
- scan.hidden=true
+ form.querySelector('.outcome').hidden=true
+ buttonState(scan,'idle','Choose PDFs',durationFor('select',185))
  document.getElementById('clear').hidden=true
  document.getElementById('status').textContent='Drop your invoices here'
 }
 files.onchange=selected
 form.ondragover=e=>{e.preventDefault();form.classList.add('over')}
 form.ondragleave=()=>form.classList.remove('over')
-form.ondrop=e=>{e.preventDefault();form.classList.remove('over');files.files=e.dataTransfer.files;selected()}
-window.addEventListener('pageshow',()=>{
- scan.disabled=false
- scan.textContent='Scan invoices →'
- if(files.files.length) selected()
-})
-form.onsubmit=()=>{scan.disabled=true;scan.textContent='Scanning…'}
+form.ondrop=e=>{e.preventDefault();if(form.dataset.busy)return;form.classList.remove('over');files.files=e.dataTransfer.files;selected()}
+form.onsubmit=event=>{
+ event.preventDefault()
+ if(scan.dataset.state==='ready') commitAction(form,scan,'Scanning…',form)
+}
 document.querySelectorAll('.scroll table').forEach(table=>{
  const headers=table.tHead.rows[0].cells
  table.querySelectorAll('tbody td:not(:last-child)').forEach(cell=>{
@@ -124,7 +142,6 @@ function followSection(){
  }
 }
 window.addEventListener('hashchange',followSection)
-followSection()
 // Highlight plain values only. Keep controls and PDF links intact.
 const searchableCells = [...document.querySelectorAll('.scroll td[data-label]')].filter(cell=>!cell.children.length)
 function highlightMatches(term){
@@ -154,4 +171,5 @@ function filterRows(){
  document.querySelector('#nothing').hidden=!!document.querySelector('.scroll table:not([hidden]) tbody tr:not([hidden])')
 }
 search.oninput=filterRows
+followSection()
 </script>{% endblock %}
