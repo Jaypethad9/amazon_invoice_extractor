@@ -1,58 +1,56 @@
 {% extends "base.html" %}
 {% block title %}{% if registering %}Create account{% else %}Log in{% endif %}{% endblock %}
 {% block description %}Access your Folio account to manage Amazon invoices and export them to Excel.{% endblock %}
-{% block content %}{% load static %}
-<main class="entry panel">
-<aside class="art">
-<div class="eyebrow">Amazon invoice workspace</div>
-<h2>From invoices<br>to <em>Excel.</em></h2>
-<p>Upload your PDFs, check the extracted details and export one spreadsheet.</p>
-<img src="{% static 'ledger.svg' %}?v=3" width="460" height="310" alt="">
-</aside>
-<div class="account">
-<h1>{% if registering %}Create your account{% else %}Welcome back{% endif %}</h1>
-<p>{% if registering %}Choose a username and password.{% else %}Log in to your invoice workspace.{% endif %}</p>
-{% for message in messages %}<p role="alert">{{ message }}</p>{% endfor %}
-<details class="nickname-option" {% if form.nickname.value or form.nickname.errors %}open{% endif %}>
-<summary>Nickname <small>(optional)</small></summary>
-<label for="id_nickname">Display name for this account</label>
-{{ form.nickname }}{{ form.nickname.errors }}
-<p class="hint">Applies to either sign-in method. Leave blank to keep your current name.</p>
-</details>
-{% if google_client_id %}
-{% include "google_button.html" %}
-<p class="separator">or</p>
-{% endif %}
-<form method="post" id="credentials" class="credentials">{% csrf_token %}
-{% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
-{{ form.non_field_errors }}
-{% for field in form %}
-{% if field.name != 'nickname' %}
-<div>{{ field.label_tag }}{{ field }}{{ field.errors }}
-{% if field.help_text %}<div class="hint">{{ field.help_text }}</div>{% endif %}</div>
-{% endif %}
-{% endfor %}
-{% if can_import %}
-<label class="import"><input type="checkbox" name="import_scans"> Include this browser’s previous scans in my account. Select only if they’re yours.</label>
-{% endif %}
-<button>{% if registering %}Create account{% else %}Log in{% endif %}</button>
-</form>
-{% if registering %}<p>Already registered? <a href="/login/">Log in</a></p>
+{% block content %}
+  {% load static %}
+  <main class="entry panel">
+    <aside class="art">
+      <div class="eyebrow">Amazon invoice workspace</div>
+      <h2>
+        From invoices
+        <br>
+        to <em>Excel.</em>
+      </h2>
+      <p>Upload your PDFs, check the extracted details and export one spreadsheet.</p>
+      <img src="{% static 'ledger.svg' %}?v=3" width="460" height="310" alt="">
+    </aside>
+    <div class="account">
+      <h1>{% if registering %}Create your account{% else %}Welcome back{% endif %}</h1>
+      <p>{% if registering %}Choose a username and password.{% else %}Log in to your invoice workspace.{% endif %}</p>
+      {% for message in messages %}<p role="alert">{{ message }}</p>{% endfor %}
+      <details class="nickname-option"
+               {% if form.nickname.value or form.nickname.errors %}open{% endif %}>
+        <summary>Nickname <small>(optional)</small></summary>
+        <label for="id_nickname">Display name for this account</label>
+        {{ form.nickname }}{{ form.nickname.errors }}
+        <p class="hint">Applies to either sign-in method. Leave blank to keep your current name.</p>
+      </details>
+      {% if google_client_id %}
+        {% include "google_button.html" %}
+        <p class="separator">or</p>
+      {% endif %}
+      <form method="post" id="credentials" class="credentials">
+        {% csrf_token %}
+        {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
+        {{ form.non_field_errors }}
+        {% for field in form %}
+          {% if field.name != "nickname" %}
+            <div>
+              {{ field.label_tag }}{{ field }}{{ field.errors }}
+              {% if field.help_text %}<div class="hint">{{ field.help_text }}</div>{% endif %}</div>
+          {% endif %}
+        {% endfor %}
+        {% if can_import %}
+          <label class="import">
+            <input type="checkbox" name="import_scans">
+            Include this browser’s previous scans in my account. Select only if they’re yours.
+          </label>
+        {% endif %}
+        <button>{% if registering %}Create account{% else %}Log in{% endif %}</button>
+      </form>
+      {% if registering %}<p>Already registered? <a href="/login/">Log in</a></p>
 {% else %}<p>New to Folio? <a href="/register/">Create an account</a></p>{% endif %}
-</div></main>
-<script>
-document.querySelectorAll('.credentials input[type=password]').forEach(field=>{
- const wrap=document.createElement('div')
- wrap.className='password'
- field.before(wrap)
- const toggle=document.createElement('button')
- toggle.type='button'
- toggle.textContent='Show'
- toggle.onclick=()=>{
-   field.type=field.type==='password'?'text':'password'
-   toggle.textContent=field.type==='password'?'Show':'Hide'
- }
- wrap.append(field,toggle)
-})
-</script>
+  </div>
+  </main>
+  <script src="{% static 'password.js' %}"></script>
 {% endblock %}

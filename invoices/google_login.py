@@ -1,4 +1,5 @@
 """Google Identity Services sign-in and explicit linking to a local workspace."""
+
 import re
 import secrets
 
@@ -15,9 +16,8 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_POST
 
-from .models import Workspace
-from .accounts import NicknameForm
-
+from .forms import NicknameForm
+from .models import Workspace, new_workspace_key
 
 CLIENT_FILE = settings.BASE_DIR / ".google-client-id"
 
@@ -39,13 +39,17 @@ def google_origin(get_response):
         if request.path not in GOOGLE_PAGES or not client_id():
             return get_response(request)
         # Keep the local Google popup on the approved hostname. Never forward POST data.
-        if (request.method == "GET" and request.get_host() == "127.0.0.1:8000"
-                and (not request.user.is_authenticated or request.path == "/connect-google/")):
+        if (
+            request.method == "GET"
+            and request.get_host() == "127.0.0.1:8000"
+            and (not request.user.is_authenticated or request.path == "/connect-google/")
+        ):
             return redirect("http://localhost:8000" + request.get_full_path())
         response = get_response(request)
         # Google checks the referring origin. Keep query strings and paths private.
         response["Referrer-Policy"] = "strict-origin-when-cross-origin"
         return response
+
     return middleware
 
 
@@ -55,7 +59,9 @@ def google_context(request):
         return {}
     context = {"google_client_id": identifier}
     if request.path in GOOGLE_PAGES:
-        context["google_nonce"] = request.session.setdefault("google_nonce", secrets.token_urlsafe(32))
+        context["google_nonce"] = request.session.setdefault(
+            "google_nonce", secrets.token_urlsafe(32)
+        )
     return context
 
 
@@ -71,18 +77,23 @@ class VerificationError(Exception):
 
 
 def verify(credential, audience):
-    from google.auth.exceptions import GoogleAuthError, TransportError, InvalidValue
+    from google.auth.exceptions import GoogleAuthError, InvalidValue, TransportError
     from google.auth.transport.requests import Request
     from google.oauth2.id_token import verify_oauth2_token
 
     try:
-        return verify_oauth2_token(credential, Request(), audience=audience,
-                                   clock_skew_in_seconds=15)
+        return verify_oauth2_token(
+            credential, Request(), audience=audience, clock_skew_in_seconds=15
+        )
     except TransportError:
-        raise VerificationError("Folio could not reach Google’s verification service. Try again shortly.") from None
+        raise VerificationError(
+            "Folio could not reach Google’s verification service. Try again shortly."
+        ) from None
     except InvalidValue as error:
         if str(error).startswith(("Token used too early", "Token expired")):
-            raise VerificationError("Sign-in time mismatch. Sync your computer clock and try again.") from None
+            raise VerificationError(
+                "Sign-in time mismatch. Sync your computer clock and try again."
+            ) from None
         return {}
     except (ValueError, GoogleAuthError, KeyError, TypeError):
         return {}
@@ -117,7 +128,9 @@ def sign_in(request):
     if not isinstance(subject, str) or not 0 < len(subject) <= 255:
         return fail("Google could not verify this sign-in. Please try again.")
     if not constant_time_compare(claims.get("nonce", ""), nonce):
-        return fail("This sign-in no longer matches your browser session. Reload this page and try again.")
+        return fail(
+            "This sign-in no longer matches your browser session. Reload this page and try again."
+        )
     if claims.get("email_verified") is not True:
         return fail("Choose a Google account with a verified email address.")
     profile = NicknameForm(request.POST)
@@ -127,29 +140,35 @@ def sign_in(request):
 
     try:
         with transaction.atomic():
-            account = Workspace.objects.select_related("user").filter(google_subject=subject).first()
+            account = (
+                Workspace.objects.select_related("user").filter(google_subject=subject).first()
+            )
             if linking:
                 if account:
                     return fail("That Google account is already connected.")
-                workspace, _ = Workspace.objects.get_or_create(
-                    user=request.user, defaults={"key": secrets.token_hex(16)})
-                if not Workspace.objects.filter(pk=workspace.pk, google_subject=None).update(google_subject=subject):
+                workspace = Workspace.for_user(request.user)
+                if not Workspace.objects.filter(pk=workspace.pk, google_subject=None).update(
+                    google_subject=subject
+                ):
                     return fail("This workspace already has a Google account.")
-                messages.success(request, "Google connected. Both login methods open this workspace.")
+                messages.success(
+                    request, "Google connected. Both login methods open this workspace."
+                )
                 return redirect("/")
             if account:
                 user = account.user
                 if not user.is_active:
                     return fail("This account is inactive.")
-                if nickname:
-                    account.nickname = nickname
-                    account.save(update_fields=["nickname"])
+                account.update_nickname(nickname)
             else:
-                user = User.objects.create_user(username="google_" + secrets.token_hex(10),
-                                                email=claims.get("email", ""),
-                                                first_name=(claims.get("given_name") or "")[:150])
-                Workspace.objects.create(user=user, key=secrets.token_hex(16),
-                                         google_subject=subject, nickname=nickname)
+                user = User.objects.create_user(
+                    username="google_" + secrets.token_hex(10),
+                    email=claims.get("email", ""),
+                    first_name=(claims.get("given_name") or "")[:150],
+                )
+                Workspace.objects.create(
+                    user=user, key=new_workspace_key(), google_subject=subject, nickname=nickname
+                )
     except IntegrityError:
         return fail("Could not connect this account. Please try again.")
     login(request, user)

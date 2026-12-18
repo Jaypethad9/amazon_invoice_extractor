@@ -5,8 +5,10 @@
 <div><label for="local-password">Current Folio password</label>
 <input type="password" name="password" id="local-password" autocomplete="current-password" required></div>
 {% endif %}
-<div id="google-button"></div>
-<p id="google-status" role="status">Loading Google sign-in…</p>
+<div class="google-slot">
+  <div id="google-button"></div>
+  <p id="google-status" role="status">Loading Google sign-in…</p>
+</div>
 </form>
 {% if not linking %}<p class="link-hint">To link existing invoices, log in with your username first.</p>{% endif %}
 <script>

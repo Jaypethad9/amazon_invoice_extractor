@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Compare duplicate invoices{% endblock %}
+{% block description %}Review duplicate invoice details alongside the saved values in your workspace.{% endblock %}
+{% block content %}
+<main class="dashboard comparison">
+  <a href="/#history">Back to file history</a>
+  <h1>Compare duplicates</h1>
+  <p>Uploaded PDF <a href="/pdf/{{ upload.pk }}/">{{ upload.name }}</a></p>
+  {% if missing %}<p class="notice">{{ missing }} skipped invoice{{ missing|pluralize }} could not be matched. The saved record may have changed or been deleted.</p>{% endif %}
+  {% for item in comparisons %}
+    <details class="panel" {% if forloop.first %}open{% endif %}>
+      <summary><span>{{ item.original.data.number }}</span> <b>{% if item.changes %}{{ item.changes }} difference{{ item.changes|pluralize }}{% else %}All fields match{% endif %}</b></summary>
+      <p>Saved PDF <a href="/pdf/{{ item.original.upload_id }}/">{{ item.original.upload.name }}</a></p>
+      {% for label, saved, incoming in item.fields %}
+        <div class="compare-field {% if saved != incoming %}changed{% endif %}">
+          <strong>{{ label }}{% if saved != incoming %} &middot; Changed{% endif %}</strong>
+          <div><small>Saved</small>{{ saved|default:"(empty)" }}</div>
+          <div><small>Duplicate</small>{{ incoming|default:"(empty)" }}</div>
+        </div>
+      {% endfor %}
+    </details>
+  {% endfor %}
+</main>
+{% endblock %}

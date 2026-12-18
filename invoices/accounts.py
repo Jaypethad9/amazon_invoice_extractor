@@ -1,30 +1,14 @@
-import secrets
-
-from django import forms
 from django.contrib import messages
 from django.contrib.auth import login
 from django.contrib.auth.decorators import login_not_required
-from django.contrib.auth.forms import AuthenticationForm, UserCreationForm
 from django.contrib.auth.views import LoginView
 from django.db import IntegrityError, transaction
 from django.shortcuts import redirect, render
 from django.views.decorators.cache import never_cache
 from django.views.decorators.debug import sensitive_post_parameters
 
-from .models import Upload, Workspace
-
-
-def nickname_field():
-    return forms.CharField(required=False, max_length=32,
-                           widget=forms.TextInput(attrs={"autocomplete": "nickname", "form": "credentials"}))
-
-
-class RegistrationForm(UserCreationForm):
-    nickname = nickname_field()
-
-
-class SignInForm(AuthenticationForm):
-    nickname = nickname_field()
+from .forms import NicknameForm, RegistrationForm, SignInForm
+from .models import Upload, Workspace, new_workspace_key
 
 
 class SignInView(LoginView):
@@ -35,17 +19,13 @@ class SignInView(LoginView):
     def form_valid(self, form):
         response = super().form_valid(form)
         if nickname := form.cleaned_data["nickname"]:
-            account, _ = Workspace.objects.get_or_create(
-                user=form.get_user(), defaults={"key": secrets.token_hex(16)})
-            account.nickname = nickname
-            account.save(update_fields=["nickname"])
+            Workspace.for_user(form.get_user()).update_nickname(nickname)
         return response
 
 
 @never_cache
 def edit_nickname(request):
-    account, _ = Workspace.objects.get_or_create(
-        user=request.user, defaults={"key": secrets.token_hex(16)})
+    account = Workspace.for_user(request.user)
     form = NicknameForm(request.POST if request.method == "POST" else None, instance=account)
     if form.is_valid():
         form.save()
@@ -54,25 +34,23 @@ def edit_nickname(request):
     return render(request, "nickname.html", {"form": form})
 
 
-class NicknameForm(forms.ModelForm):
-    class Meta:
-        model = Workspace
-        fields = ["nickname"]
-        widgets = {"nickname": forms.TextInput(attrs={"autocomplete": "nickname"})}
-
-
 @login_not_required
 @never_cache
 @sensitive_post_parameters("password1", "password2")
 def register(request):
     if request.user.is_authenticated:
         return redirect("/")
-    legacy = request.session.get("workspace")
-    can_import = (legacy and Upload.objects.filter(owner=legacy).exists()
-                  and not Workspace.objects.filter(key=legacy).exists())
+    session_key = request.session.get("workspace")
+    can_import = (
+        session_key
+        and Upload.objects.filter(owner=session_key).exists()
+        and not Workspace.objects.filter(key=session_key).exists()
+    )
     form = RegistrationForm(request.POST if request.method == "POST" else None)
     if form.is_valid():
-        key = legacy if can_import and request.POST.get("import_scans") else secrets.token_hex(16)
+        key = (
+            session_key if can_import and request.POST.get("import_scans") else new_workspace_key()
+        )
         try:
             with transaction.atomic():
                 user = form.save()
@@ -84,5 +62,6 @@ def register(request):
             login(request, user)
             messages.success(request, "Account created.")
             return redirect("/")
-    return render(request, "account.html", {"form": form, "registering": True,
-                                            "can_import": can_import})
+    return render(
+        request, "account.html", {"form": form, "registering": True, "can_import": can_import}
+    )

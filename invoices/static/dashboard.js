@@ -1,0 +1,309 @@
+const form = document.getElementById('upload');
+const fileInput = document.getElementById('files');
+const scan = document.getElementById('scan');
+const search = document.getElementById('query');
+const tabs = [...document.querySelectorAll('.bar button')];
+const tables = document.querySelectorAll('.scroll table');
+
+document.querySelector('.scroll').addEventListener('click', (event) => {
+  const button = event.target.closest('button');
+  if (!button) return;
+  if (button.hasAttribute('aria-controls')) openInvoice(button);
+  if (button.dataset.warning) confirmRemoval(button);
+});
+
+function openInvoice(button) {
+  const dialog = document.getElementById(button.getAttribute('aria-controls'));
+  dialog.showModal();
+  dialog.querySelector('dl').scrollTop = 0;
+  dialog.onclose = mountPreview(dialog.querySelector('.original'));
+}
+
+function confirmRemoval(button) {
+  const modal = document.querySelector('#remove');
+  modal.querySelector('p').textContent = button.dataset.warning;
+  modal.querySelector('form').action = button.dataset.url;
+  modal.querySelector('[name=ids]').value = button.dataset.ids || '';
+  modal.querySelector('.outcome').hidden = true;
+  showPanel(modal, button);
+}
+trackAction(scan, 'upload');
+scan.onclick = () => {
+  if (scan.dataset.state === 'ready') form.requestSubmit();
+  else fileInput.click();
+};
+for (const dialog of document.querySelectorAll('#remove,#reset')) {
+  const action = dialog.querySelector('form');
+  const submit = action.querySelector('[name=confirm]');
+  trackAction(submit, 'trash');
+  action.onsubmit = (event) => {
+    event.preventDefault();
+    commitAction(action, submit, 'Deleting...', dialog);
+  };
+}
+
+function updateSelection() {
+  if (form.dataset.busy) return;
+  form.querySelector('.outcome').hidden = true;
+  const selected = [...fileInput.files];
+  const count = selected.length;
+  const valid =
+    count > 0 &&
+    count <= 25 &&
+    selected.every((f) => f.size <= 10 * 1024 ** 2 && /\.pdf$/i.test(f.name));
+  const status = document.getElementById('status');
+  if (!valid) status.textContent = 'Choose up to 25 PDFs under 10 MB each';
+  else status.textContent = count === 1 ? selected[0].name : count + ' PDFs selected';
+  buttonState(
+    scan,
+    valid ? 'ready' : 'idle',
+    valid ? 'Scan invoices' : 'Choose PDFs',
+    durationFor('select', 185),
+  );
+  document.getElementById('clear').hidden = !count;
+}
+document.getElementById('clear').onclick = () => {
+  fileInput.value = '';
+  form.querySelector('.outcome').hidden = true;
+  buttonState(scan, 'idle', 'Choose PDFs', durationFor('select', 185));
+  document.getElementById('clear').hidden = true;
+  document.getElementById('status').textContent = 'Drop your invoices here';
+};
+fileInput.onchange = updateSelection;
+form.ondragover = (e) => {
+  e.preventDefault();
+  form.classList.add('over');
+};
+form.ondragleave = () => form.classList.remove('over');
+form.ondrop = (e) => {
+  e.preventDefault();
+  if (form.dataset.busy) return;
+  form.classList.remove('over');
+  fileInput.files = e.dataTransfer.files;
+  updateSelection();
+};
+form.onsubmit = (event) => {
+  event.preventDefault();
+  if (scan.dataset.state === 'ready') commitAction(form, scan, 'Scanning...', form);
+};
+tables.forEach((table) => {
+  const headers = table.tHead.rows[0].cells;
+  table.querySelectorAll('tbody td:not(:last-child)').forEach((cell) => {
+    cell.dataset.label = headers[cell.cellIndex].textContent;
+  });
+});
+tabs.forEach((tab, index) => {
+  tab.addEventListener('click', () => selectTab(tab, index));
+});
+
+function selectTab(btn, index) {
+  tabs.forEach((item) => {
+    item.classList.toggle('active', item === btn);
+    item.setAttribute('aria-pressed', item === btn);
+  });
+  tables.forEach((table, i) => {
+    table.hidden = index !== i;
+  });
+  filterRows();
+  window.history.replaceState(null, '', '#' + btn.id);
+}
+
+function followSection() {
+  if (location.hash === '#history' || location.hash === '#invoices') {
+    document.getElementById(location.hash.slice(1)).click();
+  }
+}
+window.addEventListener('hashchange', followSection);
+// Highlight plain values only. Keep controls and PDF links intact.
+const searchableCells = [
+  ...document.querySelectorAll('.scroll td[data-label], .invoice-code span'),
+].filter((cell) => !cell.children.length);
+
+function highlightMatches(term) {
+  const matches = new RegExp(term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
+  for (const cell of searchableCells) {
+    const text = cell.textContent;
+    if (cell.querySelector('mark')) cell.textContent = text;
+    if (!term || cell.closest('tr').hidden) continue;
+    let at = 0;
+    const fragment = document.createDocumentFragment();
+    for (const match of text.matchAll(matches)) {
+      const mark = document.createElement('mark');
+      mark.textContent = match[0];
+      fragment.append(text.slice(at, match.index), mark);
+      at = match.index + match[0].length;
+    }
+    if (at) cell.replaceChildren(fragment, text.slice(at));
+  }
+}
+
+const byId = (id) => document.getElementById(id);
+const filters = byId('filters');
+const invoices = [...tables[0].querySelectorAll('tr[data-id]')];
+const selectVisible = byId('select-visible');
+for (const row of invoices) {
+  const [day, month, year] = row.dataset.date.split('.');
+  row.dataset.ordered = [year, month.padStart(2, '0'), day.padStart(2, '0')].join('-');
+}
+const searchIndex = [...document.querySelectorAll('.scroll tbody tr')].map((row) => {
+  const details = byId('details-' + row.dataset.id);
+  return { row, text: (row.textContent + (details?.textContent || '')).toLowerCase() };
+});
+
+function inRange(row, start, end) {
+  const date = row.dataset.ordered;
+  return (!start || date >= start) && (!end || date <= end);
+}
+
+function filterRows() {
+  const query = search.value.trim().toLowerCase();
+  const values = filters ? Object.fromEntries(new FormData(filters)) : {};
+  const active = Object.values(values).filter(Boolean).length;
+  if (filters) {
+    byId('tools').hidden = tables[0].hidden;
+    byId('filter-toggle').textContent = active ? 'Filters (' + active + ')' : 'Filters';
+  }
+  for (const { row, text } of searchIndex) {
+    row.hidden = !text.includes(query);
+    if (!row.dataset.id) continue;
+    const { seller, gst, total } = row.dataset;
+    row.hidden ||=
+      !inRange(row, values.start, values.end) ||
+      !seller.toLowerCase().includes(values.seller.trim().toLowerCase()) ||
+      !gst.toLowerCase().includes(values.gst.trim().toLowerCase()) ||
+      (values.low !== '' && Number(total) < Number(values.low)) ||
+      (values.high !== '' && Number(total) > Number(values.high));
+    if (row.hidden) row.querySelector('.pick').checked = false;
+  }
+  highlightMatches(search.value.trim());
+  byId('nothing').hidden = !!document.querySelector(
+    '.scroll table:not([hidden]) tbody tr:not([hidden])',
+  );
+  if (filters) refreshSelection();
+}
+
+function selectedRows() {
+  return invoices.filter((row) => !row.hidden && row.querySelector('.pick').checked);
+}
+
+function refreshSelection() {
+  const visible = invoices.filter((row) => !row.hidden).length;
+  const count = selectedRows().length;
+  selectVisible.checked = visible > 0 && count === visible;
+  selectVisible.indeterminate = count > 0 && count < visible;
+  selectVisible.disabled = !visible;
+  byId('selection-count').textContent = visible + ' shown / ' + count + ' selected';
+  byId('batch').hidden = !count;
+  byId('export-open').disabled = !visible;
+  byId('bulk-status').hidden = true;
+}
+
+function enableTools() {
+  const toggle = byId('filter-toggle');
+  toggle.onclick = () => {
+    filters.hidden = !filters.hidden;
+    toggle.setAttribute('aria-expanded', !filters.hidden);
+  };
+  filters.oninput = filterRows;
+  filters.onsubmit = (e) => e.preventDefault();
+  filters.onreset = () => requestAnimationFrame(filterRows);
+  tables[0].onchange = refreshSelection;
+  selectVisible.onchange = () => {
+    for (const row of invoices)
+      row.querySelector('.pick').checked = !row.hidden && selectVisible.checked;
+    refreshSelection();
+  };
+  const remove = byId('delete-selected');
+  remove.onclick = () => {
+    const rows = selectedRows();
+    remove.dataset.ids = rows.map((row) => row.dataset.id).join(',');
+    remove.dataset.url = '/bulk/';
+    remove.dataset.warning =
+      'Delete ' +
+      rows.length +
+      ' selected invoices? Source PDFs are deleted only when no saved invoices remain in them.';
+    confirmRemoval(remove);
+  };
+
+  const dialog = byId('export-options');
+  const start = byId('from-date'),
+    end = byId('to-date');
+  const columns = [...dialog.querySelectorAll('input[type=checkbox]')];
+  const excel = byId('excel-download');
+  let scope = [];
+  const exportRows = () => scope.filter((row) => inRange(row, start.value, end.value));
+  const selectedColumns = () => columns.filter((c) => c.checked).map((c) => c.value);
+  function summary() {
+    const count = exportRows().length;
+    const size = selectedColumns().length;
+    byId('export-count').textContent =
+      count +
+      ' of ' +
+      scope.length +
+      ' ' +
+      (selectedRows().length ? 'selected' : 'visible') +
+      ' invoices / ' +
+      size +
+      ' columns';
+    excel.disabled = !size || !count;
+  }
+  function openExport() {
+    scope = selectedRows();
+    if (!scope.length) scope = invoices.filter((row) => !row.hidden);
+    start.value = filters.elements.start.value;
+    end.value = filters.elements.end.value;
+    summary();
+    byId('excel-status').hidden = true;
+    dialog.showModal();
+    dialog.scrollTop = 0;
+  }
+  byId('export-open').onclick = byId('export-selected').onclick = openExport;
+  dialog.oninput = summary;
+  for (const id of ['all-columns', 'no-columns'])
+    byId(id).onclick = () => {
+      columns.forEach((c) => (c.checked = id === 'all-columns'));
+      summary();
+    };
+  byId('cancel-export').onclick = () => dialog.close();
+  excel.onclick = () => downloadBatch('excel', exportRows(), selectedColumns());
+  byId('zip').onclick = () => byId('zip-options').showModal();
+  byId('cancel-zip').onclick = () => byId('zip-options').close();
+  byId('zip-download').onclick = () => downloadBatch('zip', selectedRows(), []);
+  filterRows();
+}
+
+async function downloadBatch(action, rows, columns) {
+  const data = new FormData();
+  data.set('csrfmiddlewaretoken', form.elements.csrfmiddlewaretoken.value);
+  data.set('action', action);
+  data.set('ids', rows.map((row) => row.dataset.id).join(','));
+  columns.forEach((key) => data.append('columns', key));
+  const dialog = byId(action + '-options');
+  const status = byId(action + '-status');
+  const controls = [...dialog.querySelectorAll('button,input')].filter((el) => !el.disabled);
+  controls.forEach((el) => (el.disabled = true));
+  dialog.oncancel = (e) => e.preventDefault();
+  status.hidden = false;
+  status.textContent = 'Preparing download...';
+  try {
+    const response = await fetch('/bulk/', { method: 'POST', body: data });
+    if (!response.ok || !response.headers.has('Content-Disposition')) throw new Error();
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(await response.blob());
+    link.download = action === 'excel' ? 'Invoices.xlsx' : 'Invoices.zip';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+    dialog.close();
+    status.hidden = true;
+    byId('bulk-status').hidden = false;
+    byId('bulk-status').textContent = link.download + ' download started.';
+  } catch {
+    status.textContent = 'Download failed. Refresh the dashboard and try again.';
+  } finally {
+    controls.forEach((el) => (el.disabled = false));
+    dialog.oncancel = null;
+  }
+}
+search.oninput = filterRows;
+if (filters) enableTools();
+followSection();

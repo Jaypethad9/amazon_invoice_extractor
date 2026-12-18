@@ -9,4 +9,5 @@ def dashboard_errors(get_response):
         if settings.DEBUG and response.status_code == 404 and request.accepts("text/html"):
             return render(request, "404.html", status=404)
         return response
+
     return middleware

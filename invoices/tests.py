@@ -1,12 +1,14 @@
 from io import BytesIO
 from tempfile import TemporaryDirectory
-from django.test import TestCase, Client
+from unittest.mock import patch
+from zipfile import ZipFile
+
 from django.conf import settings
-from openpyxl import load_workbook
-from .models import Invoice, Upload
-
-
 from django.contrib.auth.models import User
+from django.test import Client, TestCase, override_settings
+from openpyxl import load_workbook
+
+from .models import Invoice, Upload
 
 
 class Workflow(TestCase):
@@ -30,6 +32,71 @@ class Workflow(TestCase):
             self.assertEqual(sheet.max_row, 13)
             self.assertEqual(sheet["R2"].value, 1099)
             self.assertEqual(sheet["P2"].value, 83.82)
+
+    def test_selected_invoices(self):
+        with TemporaryDirectory() as folder, self.settings(MEDIA_ROOT=folder):
+            with (settings.BASE_DIR / "all_invoice.pdf").open("rb") as pdf:
+                self.client.post("/", {"files": pdf})
+            first, second = Invoice.objects.order_by("pk")[:2]
+            selection = {"ids": f"{first.pk},{second.pk}"}
+            for action in ("excel", "zip", "delete"):
+                response = self.other.post(
+                    "/bulk/", dict(selection, action=action, confirm="delete")
+                )
+                self.assertEqual(response.status_code, 404)
+            excel = self.client.post(
+                "/bulk/", dict(selection, action="excel", columns=["number", "total"])
+            )
+            sheet = load_workbook(BytesIO(b"".join(excel.streaming_content))).active
+            self.assertEqual(
+                list(sheet.values),
+                [
+                    ("Invoice number", "Total amount"),
+                    (first.data["number"], float(first.data["total"])),
+                    (second.data["number"], float(second.data["total"])),
+                ],
+            )
+            response = self.client.post("/bulk/", dict(selection, action="zip"))
+            with ZipFile(BytesIO(b"".join(response.streaming_content))) as archive:
+                self.assertEqual(len(archive.namelist()), 1)
+                self.assertEqual(
+                    archive.read(archive.namelist()[0]),
+                    (settings.BASE_DIR / "all_invoice.pdf").read_bytes(),
+                )
+            self.assertEqual(
+                self.client.post("/bulk/", dict(selection, action="delete")).status_code, 400
+            )
+            self.assertEqual(Invoice.objects.count(), 12)
+            self.client.post("/bulk/", dict(selection, action="delete", confirm="delete"))
+            self.assertEqual(Invoice.objects.count(), 10)
+            self.assertTrue(first.upload.pdf.storage.exists(first.upload.pdf.name))
+            remaining = ",".join(str(row.pk) for row in Invoice.objects.all())
+            with patch("django.db.models.fields.files.FieldFile.delete", side_effect=OSError):
+                response = self.client.post(
+                    "/bulk/", {"ids": remaining, "bulk_action": "delete", "confirm": "delete"}
+                )
+                self.assertEqual(response.json()["title"], "Review needed")
+                self.assertEqual(Invoice.objects.count(), 10)
+            self.client.post("/bulk/", {"ids": remaining, "bulk_action": "delete", "confirm": "delete"})
+            self.assertFalse(Upload.objects.exists())
+            self.assertFalse(first.upload.pdf.storage.exists(first.upload.pdf.name))
+
+    def test_compare_mixed_pdf(self):
+        with TemporaryDirectory() as folder, self.settings(MEDIA_ROOT=folder):
+            for path in ("all_format_pdf/AMD2-585523.pdf", "all_invoice.pdf"):
+                with (settings.BASE_DIR / path).open("rb") as pdf:
+                    self.client.post("/", {"files": pdf})
+            url = f"/upload/{Upload.objects.last().pk}/compare/"
+            self.assertEqual(self.other.get(url).status_code, 404)
+            self.assertContains(self.client.get(url), "All fields match", count=1)
+            saved = Invoice.objects.first()
+            saved.data["billing"] = "Corrected address"
+            saved.save()
+            response = self.client.get(url)
+            self.assertContains(response, "Corrected address")
+            self.assertContains(response, "1 difference")
+            saved.delete()
+            self.assertContains(self.client.get(url), "could not be matched")
 
     def test_reset(self):
         with TemporaryDirectory() as folder, self.settings(MEDIA_ROOT=folder):
@@ -95,8 +162,16 @@ class Workflow(TestCase):
             original = invoice.data
             invoice.refresh_from_db()
             self.assertEqual(invoice.data, original)
-            data = dict(original, number="FIX-100", date="01.02.2025", net="100.50",
-                        IGST="0", CGST="9", SGST="9", seller="Corrected seller")
+            data = dict(
+                original,
+                number="FIX-100",
+                date="01.02.2025",
+                net="100.50",
+                IGST="0",
+                CGST="9",
+                SGST="9",
+                seller="Corrected seller",
+            )
             response = self.client.post(url, data, follow=True)
             self.assertContains(response, "FIX-100")
             invoice.refresh_from_db()
@@ -131,6 +206,7 @@ class Workflow(TestCase):
             compressed = self.client.get(url, HTTP_ACCEPT="image/webp, image/png;q=0.8")
             self.assertEqual(compressed["Content-Type"], "image/webp")
             from PIL import Image, ImageChops
+
             original = Image.open(BytesIO(response.content))
             decoded = Image.open(BytesIO(compressed.content))
             self.assertIsNone(ImageChops.difference(original, decoded).getbbox())
@@ -141,8 +217,8 @@ class Workflow(TestCase):
             self.assertEqual(self.client.get(url, {"width": "bad"}).status_code, 404)
 
     def test_navigation(self):
-        from django.test import override_settings
         from django.utils.timezone import localdate
+
         for debug in (True, False):
             with override_settings(DEBUG=debug):
                 missing = self.client.get("/unknown-address/")
@@ -159,6 +235,7 @@ class Workflow(TestCase):
     def test_dashboard_links(self):
         import re
         from urllib.parse import urlsplit
+
         from django.contrib.staticfiles import finders
 
         with TemporaryDirectory() as folder, self.settings(MEDIA_ROOT=folder):
@@ -187,23 +264,34 @@ class Workflow(TestCase):
 
 class AccountTests(TestCase):
     def test_private_routes(self):
-        for url in ["/", "/excel/", "/pdf/1/", "/invoice/1/preview/", "/invoice/1/edit/",
-                    "/invoice/1/delete/", "/upload/1/delete/", "/reset/"]:
-            self.assertRedirects(self.client.get(url), "/login/?next=" + url,
-                                 fetch_redirect_response=False)
-        self.assertEqual(self.client.post("/reset/", {"confirm":"delete"}).status_code, 302)
+        for url in [
+            "/",
+            "/excel/",
+            "/pdf/1/",
+            "/invoice/1/preview/",
+            "/invoice/1/edit/",
+            "/invoice/1/delete/",
+            "/upload/1/delete/",
+            "/reset/",
+        ]:
+            self.assertRedirects(
+                self.client.get(url), "/login/?next=" + url, fetch_redirect_response=False
+            )
+        self.assertEqual(self.client.post("/reset/", {"confirm": "delete"}).status_code, 302)
 
     def test_registration_and_returning_user(self):
         password = "Sample-Only-78!Test"
-        credentials = dict(username="tester", password1=password, password2=password)
+        credentials = {"username": "tester", "password1": password, "password2": password}
         session = self.client.session
         session["workspace"] = "previous"
         session.save()
         Upload.objects.create(owner="previous", name="previous.pdf")
         self.assertNotContains(self.client.get("/register/"), 'name="email"')
-        self.assertNotContains(self.client.get("/login/"), 'Forgot password')
+        self.assertNotContains(self.client.get("/login/"), "Forgot password")
         self.assertContains(self.client.get("/register/"), "import_scans")
-        self.assertContains(self.client.post("/register/", dict(credentials, password2="wrong")), "errorlist")
+        self.assertContains(
+            self.client.post("/register/", dict(credentials, password2="wrong")), "errorlist"
+        )
         home = self.client.post("/register/", dict(credentials, import_scans="on"), follow=True)
         self.assertContains(home, "previous.pdf")
         self.assertTrue(User.objects.get(username="tester").check_password(password))
@@ -211,46 +299,55 @@ class AccountTests(TestCase):
         self.assertRedirects(self.client.post("/logout/"), "/login/")
         self.assertNotContains(self.client.get("/login/"), "previous.pdf")
         self.assertContains(self.client.post("/register/", credentials), "errorlist")
-        bad = self.client.post("/login/", {"username":"tester","password":"wrong"})
+        bad = self.client.post("/login/", {"username": "tester", "password": "wrong"})
         self.assertContains(bad, "errorlist")
         new_device = Client()
-        home = new_device.post("/login/", {"username":"tester","password":password}, follow=True)
+        home = new_device.post("/login/", {"username": "tester", "password": password}, follow=True)
         self.assertContains(home, "previous.pdf")
         self.assertContains(home, "Log out")
 
-
     def test_email_routes_removed(self):
-        for url in ("/verify/", "/register/complete/", "/forgot-password/", "/reset-password/complete/"):
+        for url in (
+            "/verify/",
+            "/register/complete/",
+            "/forgot-password/",
+            "/reset-password/complete/",
+        ):
             self.assertEqual(self.client.get(url).status_code, 404)
-
-
-from django.test import override_settings
-from unittest.mock import patch
 
 
 @override_settings(GOOGLE_CLIENT_ID="12345-folio.apps.googleusercontent.com")
 class GoogleTests(TestCase):
     def setUp(self):
-        from google.auth import crypt
-        from cryptography.hazmat.primitives.asymmetric import rsa
         from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric import rsa
+        from google.auth import crypt
 
         key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
         self.signer = crypt.RSASigner(key, key_id="test")
-        public = key.public_key().public_bytes(serialization.Encoding.PEM,
-                                               serialization.PublicFormat.SubjectPublicKeyInfo)
+        public = key.public_key().public_bytes(
+            serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo
+        )
         certs = patch("google.oauth2.id_token._fetch_certs", return_value={"test": public})
         certs.start()
         self.addCleanup(certs.stop)
 
     def credential(self, **overrides):
+        import time
+
         from google.auth import jwt
 
-        import time
         now = int(time.time())
-        claims = dict(iat=now, exp=now+300, iss="https://accounts.google.com", aud=settings.GOOGLE_CLIENT_ID,
-                      sub="123456789", email="owner@example.org", email_verified=True,
-                      nonce=self.client.session["google_nonce"])
+        claims = {
+            "iat": now,
+            "exp": now + 300,
+            "iss": "https://accounts.google.com",
+            "aud": settings.GOOGLE_CLIENT_ID,
+            "sub": "123456789",
+            "email": "owner@example.org",
+            "email_verified": True,
+            "nonce": self.client.session["google_nonce"],
+        }
         claims.update(overrides)
         return jwt.encode(self.signer, claims).decode()
 
@@ -269,9 +366,16 @@ class GoogleTests(TestCase):
         self.assertEqual(self.client.session["_auth_user_id"], pk)
 
     def test_reject_invalid(self):
-        for invalid in [dict(nonce="wrong"), dict(aud="wrong"), dict(email_verified=False), dict(exp=1)]:
+        for invalid in [
+            {"nonce": "wrong"},
+            {"aud": "wrong"},
+            {"email_verified": False},
+            {"exp": 1},
+        ]:
             self.client.get("/login/")
-            result = self.client.post("/google/sign-in/", {"credential": self.credential(**invalid)})
+            result = self.client.post(
+                "/google/sign-in/", {"credential": self.credential(**invalid)}
+            )
             self.assertRedirects(result, "/login/")
         self.assertFalse(User.objects.exists())
 
@@ -281,10 +385,12 @@ class GoogleTests(TestCase):
         self.client.get("/")
         key = user.workspace.key
         self.client.get("/connect-google/")
-        self.client.post("/google/sign-in/", {"credential": self.credential(), "password":"wrong"})
+        self.client.post("/google/sign-in/", {"credential": self.credential(), "password": "wrong"})
         self.assertIsNone(user.workspace.google_subject)
         self.client.get("/connect-google/")
-        self.client.post("/google/sign-in/", {"credential": self.credential(), "password":"test-credential"})
+        self.client.post(
+            "/google/sign-in/", {"credential": self.credential(), "password": "test-credential"}
+        )
         self.client.logout()
         self.client.get("/login/")
         self.client.post("/google/sign-in/", {"credential": self.credential()})
@@ -295,6 +401,7 @@ class GoogleTests(TestCase):
 
     def test_google_clock_difference(self):
         import time
+
         self.client.get("/login/")
         token = self.credential(iat=int(time.time()) + 5)
         self.assertRedirects(self.client.post("/google/sign-in/", {"credential": token}), "/")
@@ -302,22 +409,29 @@ class GoogleTests(TestCase):
         for claim in ({"iat": int(time.time()) + 90}, {"exp": int(time.time()) - 90}):
             self.client.get("/login/")
             token = self.credential(**claim)
-            self.assertRedirects(self.client.post("/google/sign-in/", {"credential": token}), "/login/")
+            self.assertRedirects(
+                self.client.post("/google/sign-in/", {"credential": token}), "/login/"
+            )
             self.assertNotIn("_auth_user_id", self.client.session)
 
-    @override_settings(ALLOWED_HOSTS=['localhost', '127.0.0.1', 'testserver'])
+    @override_settings(ALLOWED_HOSTS=["localhost", "127.0.0.1", "testserver"])
     def test_local_google_origin(self):
         response = self.client.get("/login/?next=/", HTTP_HOST="127.0.0.1:8000")
-        self.assertRedirects(response, "http://localhost:8000/login/?next=/", fetch_redirect_response=False)
+        self.assertRedirects(
+            response, "http://localhost:8000/login/?next=/", fetch_redirect_response=False
+        )
         for path in ("/login/", "/register/"):
             page = self.client.get(path, HTTP_HOST="localhost:8000")
             self.assertEqual(page["Referrer-Policy"], "strict-origin-when-cross-origin")
         self.assertEqual(self.client.get("/")["Referrer-Policy"], "same-origin")
 
+
 class InteractionTests(TestCase):
     def test_confirmed_actions(self):
         from django.core.files.uploadedfile import SimpleUploadedFile
+
         self.client.force_login(User.objects.create_user("reviewer"))
+
         def post(path, data):
             return self.client.post(path, data, HTTP_ACCEPT="application/json")
 
@@ -337,36 +451,58 @@ class InteractionTests(TestCase):
             result = post(f"/invoice/{record.pk}/delete/", {"confirm": "delete"})
             self.assertEqual(result.json()["title"], "File deleted")
             self.assertFalse(Upload.objects.exists())
-            self.assertEqual(post("/reset/", {"confirm": "delete"}).json()["title"], "Scans cleared")
+            self.assertEqual(
+                post("/reset/", {"confirm": "delete"}).json()["title"], "Scans cleared"
+            )
+
 
 @override_settings(GOOGLE_CLIENT_ID="12345-folio.apps.googleusercontent.com")
 class NicknameTests(TestCase):
     def test_username_nickname(self):
         password = "New-Example-79!updated"
-        credentials = dict(username="author", password1=password, password2=password, nickname="Ari")
+        credentials = {
+            "username": "author",
+            "password1": password,
+            "password2": password,
+            "nickname": "Ari",
+        }
         for url in ("/login/", "/register/"):
             self.assertContains(self.client.get(url), 'id="id_nickname"')
         response = self.client.post("/register/", credentials, follow=True)
         self.assertContains(response, "<span>Ari</span>")
         self.client.logout()
-        response = self.client.post("/login/", dict(username="author", password=password), follow=True)
+        response = self.client.post(
+            "/login/", {"username": "author", "password": password}, follow=True
+        )
         self.assertContains(response, "<span>Ari</span>")
         self.client.logout()
-        self.client.post("/login/", dict(username="author", password="incorrect", nickname="Bad"))
+        self.client.post(
+            "/login/", {"username": "author", "password": "incorrect", "nickname": "Bad"}
+        )
         self.assertEqual(User.objects.get().workspace.nickname, "Ari")
-        self.client.post("/login/", dict(username="author", password=password, nickname="Jo"))
+        self.client.post("/login/", {"username": "author", "password": password, "nickname": "Jo"})
         self.assertEqual(User.objects.get().workspace.nickname, "Jo")
-        self.assertContains(self.client.post("/nickname/", {"nickname":"Z"*33}), "errorlist")
-        self.assertContains(self.client.post("/nickname/", {"nickname":"Sam"}, follow=True), "<span>Sam</span>")
-        self.assertContains(self.client.post("/nickname/", {"nickname":""}, follow=True), "<span>author</span>")
+        self.assertContains(self.client.post("/nickname/", {"nickname": "Z" * 33}), "errorlist")
+        self.assertContains(
+            self.client.post("/nickname/", {"nickname": "Sam"}, follow=True), "<span>Sam</span>"
+        )
+        self.assertContains(
+            self.client.post("/nickname/", {"nickname": ""}, follow=True), "<span>author</span>"
+        )
 
     @patch("invoices.google_login.verify")
     def test_google_nickname(self, verify):
         for nickname in ("Jay", "", "Jai"):
             self.client.get("/login/")
-            verify.return_value = dict(sub="123", nonce=self.client.session["google_nonce"],
-                                       email_verified=True, given_name="John")
-            response = self.client.post("/google/sign-in/", {"credential":"test", "nickname":nickname}, follow=True)
+            verify.return_value = {
+                "sub": "123",
+                "nonce": self.client.session["google_nonce"],
+                "email_verified": True,
+                "given_name": "John",
+            }
+            response = self.client.post(
+                "/google/sign-in/", {"credential": "test", "nickname": nickname}, follow=True
+            )
             self.assertContains(response, "<span>" + (nickname or "Jay") + "</span>")
             self.client.logout()
         self.assertEqual(User.objects.count(), 1)

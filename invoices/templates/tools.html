@@ -1,0 +1,49 @@
+<div id="tools">
+  <div class="tool-row">
+    <button class="secondary" id="filter-toggle" aria-expanded="false" aria-controls="filters">Filters</button>
+    <label><input type="checkbox" id="select-visible"> Select visible</label>
+    <span id="selection-count" role="status"></span>
+    <div class="tool-row" id="batch" hidden>
+      <button class="secondary" id="zip">Download PDFs</button>
+      <button class="secondary" id="export-selected">Export Excel</button>
+      <button class="remove" id="delete-selected">Delete selected</button>
+    </div>
+  </div>
+  <form id="filters" hidden>
+    <label>Order date from<input type="date" name="start"></label>
+    <label>Order date to<input type="date" name="end"></label>
+    <label>Seller name<input type="search" name="seller"></label>
+    <label>Seller or buyer GSTIN<input type="search" name="gst"></label>
+    <label>Minimum total (INR)<input type="number" name="low" step="0.01"></label>
+    <label>Maximum total (INR)<input type="number" name="high" step="0.01"></label>
+    <button class="secondary" type="reset">Clear filters</button>
+  </form>
+  <p id="bulk-status" role="status" hidden></p>
+</div>
+<dialog id="export-options" aria-labelledby="export-heading">
+  <h2 id="export-heading">Export to Excel</h2>
+  <p id="export-count" role="status"></p>
+  <div class="date-range">
+    <label>Order date from<input type="date" id="from-date"></label>
+    <label>Order date to<input type="date" id="to-date"></label>
+  </div>
+  <div class="tool-row"><strong>Columns</strong>
+    <button id="all-columns">Select all</button><button id="no-columns">Clear</button>
+  </div>
+  <div class="column-list">
+    {% for key, title in columns %}
+      <label><input type="checkbox" value="{{ key }}" checked> {{ title }}</label>
+    {% endfor %}
+  </div>
+  <p id="excel-status" role="status" hidden></p>
+  <div class="tool-row"><button class="secondary" id="cancel-export">Cancel</button>
+    <button class="button" id="excel-download">Download Excel</button>
+  </div>
+</dialog>
+<dialog id="zip-options" aria-labelledby="zip-heading">
+  <h2 id="zip-heading">Download original PDFs</h2>
+  <p>Each source PDF appears once in the ZIP. A shared PDF may contain invoices you did not select.</p>
+  <p id="zip-status" role="status" hidden></p>
+  <div class="tool-row"><button class="secondary" id="cancel-zip">Cancel</button>
+    <button class="button" id="zip-download">Download ZIP</button></div>
+</dialog>

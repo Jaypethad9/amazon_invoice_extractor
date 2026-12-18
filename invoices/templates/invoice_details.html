@@ -1,0 +1,26 @@
+<dialog id="details-{{ row.pk }}"
+        class="invoice-details"
+        aria-labelledby="invoice-{{ row.pk }}">
+  <div>
+    <h2 id="invoice-{{ row.pk }}">{{ row.data.number }}</h2>
+    <button onclick="this.closest('dialog').close()">Close ×</button>
+  </div>
+  <div class="comparison">
+    {% include "preview.html" with invoice=row %}
+    <div class="extracted">
+      <strong>Extracted details</strong>
+      <dl tabindex="0" aria-label="Invoice details">
+        {% for key, value in row.details %}
+          <dt>{{ key|capfirst }}</dt>
+          <dd>{{ value|default:"—" }}</dd>
+        {% endfor %}
+      </dl>
+    </div>
+  </div>
+  <div class="detail-footer">
+    <a href="/pdf/{{ row.upload_id }}/">
+      <svg class="icon" aria-hidden="true"><use href="#ic-export"/></svg>Download PDF
+    </a>
+    <a class="button" href="{% url 'edit_invoice' row.pk %}">Edit invoice</a>
+  </div>
+</dialog>

@@ -1,0 +1,107 @@
+<div class="scroll">
+  <table>
+    <thead>
+      <tr>
+        <th>Invoice number</th>
+        <th>Invoice issued</th>
+        <th>Seller name</th>
+        <th>Tax amount</th>
+        <th>Total amount</th>
+        <th>Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in rows %}
+        {% with invoice=row.data %}
+          <tr data-id="{{ row.pk }}" data-date="{{ invoice.date }}" data-total="{{ invoice.total }}"
+              data-seller="{{ invoice.seller }}" data-gst="{{ invoice.gst }} {{ invoice.buyer }}">
+            <td class="invoice-code"><label><input type="checkbox" class="pick" aria-label="Select {{ invoice.number }}"> <span>{{ invoice.number }}</span></label></td>
+            <td>{{ invoice.issued }}</td>
+            <td>{{ invoice.seller }}</td>
+            <td>₹{{ invoice.tax|floatformat:"2g" }}</td>
+            <td>₹{{ invoice.total|floatformat:"2g" }}</td>
+            <td>
+              <div class="row-actions">
+                <button aria-controls="details-{{ row.pk }}" title="View invoice">
+                  <svg class="icon" aria-hidden="true"><use href="#ic-eye"/></svg>View
+                </button>
+                <a href="{% url 'edit_invoice' row.pk %}" title="Edit invoice"
+                   aria-label="Edit invoice {{ invoice.number }}">
+                  <svg class="icon" aria-hidden="true"><use href="#ic-edit"/></svg>
+                </a>
+                <button class="remove" title="Delete invoice"
+                        aria-label="Delete invoice {{ invoice.number }}"
+                        data-url="{% url 'delete_invoice' row.pk %}"
+                        data-warning="Delete invoice {{ invoice.number }}?
+                          {% if row.upload.rows.all|length > 1 %}
+                            The shared PDF will still contain this invoice and remain available for the other records.
+                          {% else %}
+                            This also deletes the stored PDF {{ row.upload.name }}.
+                          {% endif %}">
+                  <svg class="icon" aria-hidden="true"><use href="#ic-trash"/></svg>
+                </button>
+              </div>
+            </td>
+          </tr>
+        {% endwith %}
+      {% empty %}
+        <tr>
+          <td colspan="6" class="empty">
+            <svg class="icon" aria-hidden="true"><use href="#ic-file"/></svg>
+            <strong>No invoices yet</strong>Choose PDFs above to scan your first invoice.
+          </td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  <table class="file-history" hidden>
+    <thead>
+      <tr>
+        <th>PDF</th>
+        <th>Uploaded</th>
+        <th>Folder</th>
+        <th>Invoices</th>
+        <th>Skipped</th>
+        <th>Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for upload in uploads %}
+        <tr>
+          <td><a href="/pdf/{{ upload.id }}/">{{ upload.name }}</a></td>
+          <td>{{ upload.created|date:"d M Y, H:i" }}</td>
+          <td>
+            {% if upload.rows.all %}
+              <span class="tag">Scanned</span>
+            {% else %}
+              <span class="tag duplicate">Duplicate</span>
+            {% endif %}
+          </td>
+          <td>{{ upload.rows.all|length }}</td>
+          <td>{{ upload.repeated }}</td>
+          <td>
+            <div class="history-actions">
+              {% if upload.repeated %}
+                <a class="compare-link" href="{% url 'compare' upload.pk %}">
+                  <svg class="icon" aria-hidden="true"><use href="#ic-copy"/></svg>Compare
+                </a>
+              {% endif %}
+              <button class="remove" data-url="{% url 'delete_upload' upload.pk %}"
+                      data-warning="Delete {{ upload.name }} and all {{ upload.rows.all|length }} invoice records linked to this upload?">
+                <svg class="icon" aria-hidden="true"><use href="#ic-trash"/></svg>Delete file
+              </button>
+            </div>
+          </td>
+        </tr>
+      {% empty %}
+        <tr>
+          <td colspan="6" class="empty">
+            <svg class="icon" aria-hidden="true"><use href="#ic-copy"/></svg>
+            <strong>No uploads yet</strong>Scanned and duplicate PDFs will appear here.
+          </td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>

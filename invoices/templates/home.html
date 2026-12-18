@@ -1,175 +1,116 @@
-{% extends "base.html" %}{% load static %}
+{% extends "base.html" %}
+{% load static %}
 {% block title %}Amazon invoice dashboard{% endblock %}
 {% block description %}Upload Amazon invoice PDFs, review extracted details, check duplicates and export your invoices to Excel.{% endblock %}
 {% block content %}
-<main class="dashboard">
-<div class="heading">
-<div><p class="eyebrow">Amazon invoices</p><h1>Invoice dashboard</h1></div>
-{% if rows %}<a class="button" href="/excel/"><svg class="icon" aria-hidden="true"><use href="#ic-export"/></svg>Export Excel</a>{% endif %}</div>
-<form id="upload" method="post" enctype="multipart/form-data">{% csrf_token %}
-<img src="{% static 'ledger.svg' %}?v=3" alt="" width="180" height="122">
-<div class="upload-copy">
-<p class="outcome" role="status" hidden></p>
-<h2 id="status" aria-live="polite">Drop your invoices here</h2>
-<p>Text-based PDFs only · Up to 25 files · 10 MB and 100 pages per file</p>
-</div>
-<input required type="file" name="files" id="files" multiple accept=".pdf" hidden>
-<div class="upload-actions">
-<button id="scan" type="button">Choose PDFs</button>
-<button id="clear" type="button" hidden>Clear selection</button>
-</div></form>
-{% for m in messages %}<p class="notice {{ m.tags }}" role="{% if m.tags == 'error' %}alert{% else %}status{% endif %}">{% if m.tags == "error" %}<strong>Action needed.</strong> {% endif %}{{ m }}</p>{% endfor %}
-<section class="metrics" aria-label="Invoice summary">
-<article><svg class="icon" aria-hidden="true"><use href="#ic-file"/></svg><div>Unique invoices<b>{{ rows|length }}</b></div></article>
-<article><svg class="icon" aria-hidden="true"><use href="#ic-copy"/></svg><div>Duplicates skipped<b>{{ duplicates }}</b></div></article>
-<article><svg class="icon" aria-hidden="true"><use href="#ic-money"/></svg><div>Total amount<b>₹{{ total|floatformat:"2g" }}</b></div></article>
-</section>
-<div class="panel records"><div class="bar">
-<button id="invoices" class="active" aria-pressed="true" onclick="tab(this,0)">Invoices <small>{{ rows|length }}</small></button>
-<button id="history" aria-pressed="false" onclick="tab(this,1)">File history <small>{{ uploads|length }}</small></button>
-<label for="query"><svg class="icon" aria-hidden="true"><use href="#ic-search"/></svg>Search<input id="query" type="search" aria-label="Search records"></label>
-</div>
-<p id="nothing" hidden role="status">No matching records. Try another search.</p>
-<div class="scroll"><table><thead><tr><th>Invoice number<th>Invoice issued<th>Seller name<th>Tax amount<th>Total amount<th>Actions</thead><tbody>
-{% for row in rows %}{% with d=row.data %}<tr><td class="invoice-code">{{ d.number }}<td>{{ d.issued }}<td>{{ d.seller }}<td>₹{{ d.tax|floatformat:"2g" }}<td>₹{{ d.total|floatformat:"2g" }}<td><div class="row-actions"><button aria-controls="details-{{ row.pk }}" onclick="openInvoice(this)" title="View invoice"><svg class="icon" aria-hidden="true"><use href="#ic-eye"/></svg>View</button>
-<a href="{% url 'edit_invoice' row.pk %}" title="Edit invoice" aria-label="Edit invoice {{ d.number }}"><svg class="icon" aria-hidden="true"><use href="#ic-edit"/></svg></a>
-<button class="remove" data-url="{% url 'delete_invoice' row.pk %}" data-warning="Delete invoice {{ d.number }}? {% if row.upload.rows.all|length > 1 %}The shared PDF will still contain this invoice and remain available for the other records.{% else %}This also deletes the stored PDF {{ row.upload.name }}.{% endif %}" onclick="confirmRemoval(this)" title="Delete invoice" aria-label="Delete invoice {{ d.number }}"><svg class="icon" aria-hidden="true"><use href="#ic-trash"/></svg></button>
-</div>
-{% endwith %}{% empty %}<tr><td colspan="6" class="empty"><svg class="icon" aria-hidden="true"><use href="#ic-file"/></svg><strong>No invoices yet</strong>Choose PDFs above to scan your first invoice.</td>{% endfor %}</tbody></table>
-<table hidden><thead><tr><th>PDF<th>Uploaded<th>Folder<th>Invoices<th>Skipped<th>Actions</thead><tbody>
-{% for u in uploads %}<tr><td><a href="/pdf/{{ u.id }}/">{{ u.name }}</a><td>{{ u.created|date:"d M Y, H:i" }}<td>{% if u.rows.all %}<span class="tag">Scanned</span>{% else %}<span class="tag duplicate">Duplicate</span>{% endif %}<td>{{ u.rows.all|length }}<td>{{ u.repeated }}
-<td><button class="remove" data-url="{% url 'delete_upload' u.pk %}" data-warning="Delete {{ u.name }} and all {{ u.rows.all|length }} invoice records linked to this upload?" onclick="confirmRemoval(this)">Delete file</button>
-{% empty %}<tr><td colspan="6" class="empty"><svg class="icon" aria-hidden="true"><use href="#ic-copy"/></svg><strong>No uploads yet</strong>Scanned and duplicate PDFs will appear here.</td>{% endfor %}</tbody></table></div></div>
-{% for row in rows %}
-<dialog id="details-{{ row.pk }}" class="invoice-details" aria-labelledby="invoice-{{ row.pk }}">
-<div><h2 id="invoice-{{ row.pk }}">{{ row.data.number }}</h2><button onclick="this.closest('dialog').close()">Close ×</button></div>
-<div class="comparison">
-{% include "preview.html" with invoice=row %}
-<div class="extracted"><strong>Extracted details</strong>
-<dl tabindex="0"  aria-label="Invoice details">{% for key,value in row.details %}<dt>{{ key|capfirst }}</dt><dd>{{ value|default:"—" }}</dd>{% endfor %}</dl></div></div>
-<div class="detail-footer"><a href="/pdf/{{ row.upload_id }}/"><svg class="icon" aria-hidden="true"><use href="#ic-export"/></svg>Download PDF</a><a class="button" href="{% url 'edit_invoice' row.pk %}">Edit invoice</a></div></dialog>
-{% endfor %}
-<dialog id="remove" aria-labelledby="remove-title">
-<h2 id="remove-title">Confirm deletion</h2><p></p>
-<p class="warning">This is permanent. You cannot undo this deletion.</p>
-<p class="outcome" role="status" hidden></p>
-<form method="post">{% csrf_token %}
-<button type="button" autofocus onclick="this.closest('dialog').close()">Cancel</button>
-<button class="remove" name="confirm" value="delete">Delete permanently</button>
-</form></dialog>
-<div class="reset-row">
-<button class="danger" {% if not uploads %}disabled{% endif %} onclick="showPanel(document.getElementById('reset'))">Reset all scans</button></div>
-<dialog id="reset" aria-labelledby="reset-title">
-<h2 id="reset-title">Delete all scans?</h2>
-<p class="warning">This cannot be undone. Download any records you want to keep first.</p>
-<p>This deletes your account’s invoice records, scanned PDFs and duplicate PDFs. Files on your computer and previously downloaded spreadsheets stay unchanged.</p>
-<p class="outcome" role="status" hidden></p>
-<form method="post" action="/reset/">{% csrf_token %}
-<button type="button" onclick="this.closest('dialog').close()">Cancel</button>
-<button class="danger" name="confirm" value="delete">Delete all scans</button>
-</form></dialog></main>
-<script src="{% static 'preview.js' %}?v=3"></script>
-<script>
-function openInvoice(button){
- const dialog = document.getElementById(button.getAttribute('aria-controls'))
- dialog.showModal()
- dialog.querySelector('dl').scrollTop = 0
- dialog.onclose = mountPreview(dialog.querySelector('.original'))
-}
-const form=document.getElementById('upload'), files=document.querySelector('#files'), scan=document.querySelector('#scan'), search=document.querySelector('[type=search]')
-function confirmRemoval(button){
- const modal=document.querySelector('#remove')
- modal.querySelector('p').textContent=button.dataset.warning
- modal.querySelector('form').action=button.dataset.url
- modal.querySelector(".outcome").hidden=true
- showPanel(modal,button)
-}
-trackAction(scan,'upload')
-scan.onclick=()=>{
- if (scan.dataset.state==='ready') form.requestSubmit()
- else files.click()
-}
-for(const dialog of document.querySelectorAll('#remove,#reset')){
- const action=dialog.querySelector('form')
- const submit=action.querySelector('[name=confirm]')
- trackAction(submit,'trash')
- action.onsubmit=event=>{
-   event.preventDefault()
-   commitAction(action,submit,'Deleting…',dialog)
- }
-}
-function selected(){
- if(form.dataset.busy) return
- form.querySelector('.outcome').hidden=true
- const n=files.files.length, valid=n && n<=25 && [...files.files].every(f=>f.size<=10485760 && /\.pdf$/i.test(f.name))
- document.querySelector('#status').textContent=valid?(n===1?files.files[0].name:n+' PDFs selected'):'Choose up to 25 PDFs under 10 MB each'
- buttonState(scan,valid?'ready':'idle',valid?'Scan invoices':'Choose PDFs',durationFor('select',185))
- document.getElementById('clear').hidden=!n
-}
-document.getElementById('clear').onclick=()=>{
- files.value=''
- form.querySelector('.outcome').hidden=true
- buttonState(scan,'idle','Choose PDFs',durationFor('select',185))
- document.getElementById('clear').hidden=true
- document.getElementById('status').textContent='Drop your invoices here'
-}
-files.onchange=selected
-form.ondragover=e=>{e.preventDefault();form.classList.add('over')}
-form.ondragleave=()=>form.classList.remove('over')
-form.ondrop=e=>{e.preventDefault();if(form.dataset.busy)return;form.classList.remove('over');files.files=e.dataTransfer.files;selected()}
-form.onsubmit=event=>{
- event.preventDefault()
- if(scan.dataset.state==='ready') commitAction(form,scan,'Scanning…',form)
-}
-document.querySelectorAll('.scroll table').forEach(table=>{
- const headers=table.tHead.rows[0].cells
- table.querySelectorAll('tbody td:not(:last-child)').forEach(cell=>{
-   cell.dataset.label=headers[cell.cellIndex].textContent
- })
-})
-function tab(btn,i){
- document.querySelectorAll('.bar button').forEach(item=>{
-   item.classList.toggle('active',item===btn)
-   item.setAttribute('aria-pressed',item===btn)
- })
- document.querySelectorAll('.scroll table').forEach((t,j)=>t.hidden=i!==j)
- filterRows()
- window.history.replaceState(null,'','#'+btn.id)
-}
-function followSection(){
- if(location.hash==='#history' || location.hash==='#invoices'){
-   document.getElementById(location.hash.slice(1)).click()
- }
-}
-window.addEventListener('hashchange',followSection)
-// Highlight plain values only. Keep controls and PDF links intact.
-const searchableCells = [...document.querySelectorAll('.scroll td[data-label]')].filter(cell=>!cell.children.length)
-function highlightMatches(term){
- for(const cell of searchableCells){
-   const text=cell.textContent
-   if(cell.querySelector('mark')) cell.textContent=text
-   if(!term || cell.parentElement.hidden) continue
-   const matches=new RegExp(term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi')
-   let at=0
-   const fragment=document.createDocumentFragment()
-   for(const match of text.matchAll(matches)){
-     const mark=document.createElement('mark')
-     mark.textContent=match[0]
-     fragment.append(text.slice(at,match.index),mark)
-     at=match.index+match[0].length
-   }
-   if(at) cell.replaceChildren(fragment,text.slice(at))
- }
-}
-function filterRows(){
- document.querySelectorAll('.scroll tbody tr').forEach(row=>{
- const id=row.querySelector('[aria-controls]')?.getAttribute('aria-controls')
- const details=id ? document.getElementById(id).textContent : ''
- row.hidden=!(row.textContent+details).toLowerCase().includes(search.value.toLowerCase())
- })
- highlightMatches(search.value)
- document.querySelector('#nothing').hidden=!!document.querySelector('.scroll table:not([hidden]) tbody tr:not([hidden])')
-}
-search.oninput=filterRows
-followSection()
-</script>{% endblock %}
+  <main class="dashboard">
+    <div class="heading">
+      <div>
+        <p class="eyebrow">Amazon invoices</p>
+        <h1>Invoice dashboard</h1>
+      </div>
+      {% if rows %}
+        <button class="button" id="export-open">
+          <svg class="icon" aria-hidden="true"><use href="#ic-export"/></svg>Export Excel
+        </button>
+      {% endif %}
+    </div>
+    <form id="upload" method="post" enctype="multipart/form-data">
+      {% csrf_token %}
+      <img src="{% static 'ledger.svg' %}?v=3" alt="" width="180" height="122">
+      <div class="upload-copy">
+        <p class="outcome" role="status" hidden></p>
+        <h2 id="status" aria-live="polite">Drop your invoices here</h2>
+        <p>Text-based PDFs only · Up to 25 files · 10 MB and 100 pages per file</p>
+      </div>
+      <input required
+             type="file"
+             name="files"
+             id="files"
+             multiple
+             accept=".pdf"
+             hidden>
+      <div class="upload-actions">
+        <button id="scan" type="button">Choose PDFs</button>
+        <button id="clear" type="button" hidden>Clear selection</button>
+      </div>
+    </form>
+    {% for message in messages %}
+      <p class="notice {{ message.tags }}" role="{% if message.tags == 'error' %}alert{% else %}status{% endif %}">
+        {% if message.tags == "error" %}<strong>Action needed.</strong>{% endif %}
+        {{ message }}
+      </p>
+    {% endfor %}
+    <section class="metrics" aria-label="Invoice summary">
+      <article>
+        <svg class="icon" aria-hidden="true">
+          <use href="#ic-file" />
+        </svg>
+        <div>Unique invoices<b>{{ rows|length }}</b></div>
+      </article>
+      <article>
+        <svg class="icon" aria-hidden="true">
+          <use href="#ic-copy" />
+        </svg>
+        <div>Duplicates skipped<b>{{ duplicates }}</b></div>
+      </article>
+      <article>
+        <svg class="icon" aria-hidden="true">
+          <use href="#ic-money" />
+        </svg>
+        <div>Total amount<b>₹{{ total|floatformat:"2g" }}</b></div>
+      </article>
+    </section>
+    <div class="panel records">
+      <div class="bar">
+        <button id="invoices"
+                class="active"
+                aria-pressed="true">Invoices <small>{{ rows|length }}</small></button>
+        <button id="history"
+                aria-pressed="false">File history <small>{{ uploads|length }}</small></button>
+        <label for="query">
+          <svg class="icon" aria-hidden="true">
+            <use href="#ic-search" />
+          </svg>Search<input id="query" type="search" aria-label="Search records">
+        </label>
+      </div>
+      {% if rows %}{% include "tools.html" %}{% endif %}
+      <p id="nothing" hidden role="status">No matching records. Try another search.</p>
+      {% include "records.html" %}
+    </div>
+    {% for row in rows %}
+      {% include "invoice_details.html" %}
+    {% endfor %}
+    <dialog id="remove" aria-labelledby="remove-title">
+      <h2 id="remove-title">Confirm deletion</h2>
+      <p></p>
+      <p class="warning">This is permanent. You cannot undo this deletion.</p>
+      <p class="outcome" role="status" hidden></p>
+      <form method="post">
+        <input type="hidden" name="bulk_action" value="delete">
+        <input type="hidden" name="ids">
+        {% csrf_token %}
+        <button type="button" autofocus onclick="this.closest('dialog').close()">Cancel</button>
+        <button class="remove" name="confirm" value="delete">Delete permanently</button>
+      </form>
+    </dialog>
+    <div class="reset-row">
+      <button class="danger"
+              {% if not uploads %}disabled{% endif %}
+              onclick="showPanel(document.getElementById('reset'))">Reset all scans</button>
+    </div>
+    <dialog id="reset" aria-labelledby="reset-title">
+      <h2 id="reset-title">Delete all scans?</h2>
+      <p class="warning">This cannot be undone. Download any records you want to keep first.</p>
+      <p>This deletes your account’s invoice records, scanned PDFs and duplicate PDFs. Files on your computer and previously downloaded spreadsheets stay unchanged.</p>
+      <p class="outcome" role="status" hidden></p>
+      <form method="post" action="/reset/">
+        {% csrf_token %}
+        <button type="button" onclick="this.closest('dialog').close()">Cancel</button>
+        <button class="danger" name="confirm" value="delete">Delete all scans</button>
+      </form>
+    </dialog>
+  </main>
+  <script src="{% static 'preview.js' %}?v=3"></script>
+  <script src="{% static 'dashboard.js' %}?v=2"></script>
+{% endblock %}

@@ -14,6 +14,8 @@ urlpatterns = [
     path("reset/", views.reset_scans),
     path("invoice/<int:pk>/delete/", views.delete_scan, name="delete_invoice"),
     path("upload/<int:pk>/delete/", views.delete_scan, {"whole_file": True}, name="delete_upload"),
+    path("bulk/", views.bulk),
+    path("upload/<int:pk>/compare/", views.compare, name="compare"),
     path("excel/", views.excel),
     path("pdf/<int:pk>/", views.pdf),
     path("invoice/<int:pk>/preview/", views.preview, name="invoice_preview"),

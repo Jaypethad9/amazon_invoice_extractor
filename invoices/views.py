@@ -1,48 +1,36 @@
+import re
 from decimal import Decimal
-from io import BytesIO
-from uuid import uuid4
+from tempfile import SpooledTemporaryFile
+from zipfile import ZipFile
 
 from django.contrib import messages
-from django.db import connection, transaction, IntegrityError
-from django.views.decorators.http import require_POST
-from django.views.decorators.cache import never_cache
+from django.db import IntegrityError, connection, transaction
 from django.http import FileResponse, Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
-from django.utils.timezone import localtime
-from openpyxl import Workbook
-from openpyxl.styles import Font, PatternFill
-from openpyxl.utils import get_column_letter
+from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_POST
 
+from .exports import COLUMNS, HEADINGS, invoice_workbook
 from .forms import InvoiceForm
 from .models import Invoice, Upload, Workspace
 from .parser import extract, render_page
+from .uploads import invoice_identity, scan_files
 
 
-def workspace(request):
-    account, _ = Workspace.objects.get_or_create(
-        user=request.user, defaults={"key": uuid4().hex})
-    return account.key
-
-
-def invoice_identity(owner, row):
-    return "|".join([owner, row["gst"] or row["seller"] or row["order"],
-                     row["number"].upper(), row["issued"] or row["date"]])
-
-
-def interactive(request):
+def wants_json(request):
     return request.headers.get("Accept") == "application/json"
 
 
-def completed(request, message, title):
+def success_response(request, message, title):
     messages.success(request, message)
-    if interactive(request):
+    if wants_json(request):
         return JsonResponse({"title": title, "message": message})
     return redirect("/")
 
 
 @never_cache
 def edit_invoice(request, pk):
-    owner = workspace(request)
+    owner = Workspace.for_user(request.user).key
     invoice = get_object_or_404(Invoice, pk=pk, upload__owner=owner)
     form = InvoiceForm(request.POST if request.method == "POST" else None, initial=invoice.data)
     if form.is_valid():
@@ -51,38 +39,25 @@ def edit_invoice(request, pk):
         try:
             with transaction.atomic():
                 updated = Invoice.objects.filter(pk=pk, upload__owner=owner).update(
-                    data=data, identity=identity)
+                    data=data, identity=identity
+                )
         except IntegrityError:
             form.add_error(None, "An invoice with this seller, number and date already exists.")
         else:
             if not updated:
                 raise Http404
-            return completed(request, f"Invoice {data['number']} updated. Your next Excel export will include the corrections.",
-                             "Invoice updated")
-    if interactive(request) and form.is_bound:
+            return success_response(
+                request,
+                f"Invoice {data['number']} updated. Your next Excel export will include the corrections.",
+                "Invoice updated",
+            )
+    if wants_json(request) and form.is_bound:
         errors = []
         for field, issues in form.errors.items():
             label = form[field].label if field in form.fields else "Invoice"
             errors.append(f"{label}: {' '.join(issues)}")
         return JsonResponse({"error": " ".join(errors)}, status=422)
     return render(request, "edit.html", {"form": form, "invoice": invoice})
-
-
-def save_upload(owner, file):
-    if file.size > 10 * 1024**2 or not file.name.lower().endswith(".pdf"):
-        raise ValueError
-    rows = extract(file)
-    file.seek(0)
-    with transaction.atomic():
-        upload = Upload.objects.create(owner=owner, name=file.name)
-        for row in rows:
-            identity = invoice_identity(owner, row)
-            _, created = Invoice.objects.get_or_create(
-                identity=identity, defaults=dict(upload=upload, data=row))
-            upload.repeated += int(not created)
-        folder = "duplicate" if upload.repeated == len(rows) else "Scaned_pdfs"
-        upload.pdf.save(f"{folder}/{owner}/{uuid4().hex}.pdf", file)
-    return len(rows) - upload.repeated, upload.repeated
 
 
 def enable_secure_delete():
@@ -98,23 +73,28 @@ def delete_scan(request, pk, whole_file=False):
     enable_secure_delete()
     try:
         with transaction.atomic():
-            uploads = Upload.objects.select_for_update().filter(owner=workspace(request))
+            uploads = Upload.objects.select_for_update().filter(
+                owner=Workspace.for_user(request.user).key
+            )
             if whole_file:
                 upload = get_object_or_404(uploads, pk=pk)
             else:
                 upload = get_object_or_404(uploads, rows__pk=pk)
                 upload.rows.get(pk=pk).delete()
                 if upload.rows.exists():
-                    return completed(request, "Invoice deleted. The shared PDF remains available for its other invoices.",
-                                     "Invoice deleted")
+                    return success_response(
+                        request,
+                        "Invoice deleted. The shared PDF remains available for its other invoices.",
+                        "Invoice deleted",
+                    )
             upload.delete()
             upload.pdf.delete(save=False)
     except OSError:
-        if interactive(request):
+        if wants_json(request):
             return JsonResponse({"error": "Close the PDF and try deleting it again."}, status=409)
         messages.error(request, "Could not delete the PDF. Close it and try again.")
     else:
-        return completed(request, "Stored PDF and its records deleted.", "File deleted")
+        return success_response(request, "Stored PDF and its records deleted.", "File deleted")
     return redirect("/")
 
 
@@ -122,7 +102,7 @@ def delete_scan(request, pk, whole_file=False):
 def reset_scans(request):
     if request.POST.get("confirm") != "delete":
         return redirect("/")
-    uploads = Upload.objects.filter(owner=workspace(request))
+    uploads = Upload.objects.filter(owner=Workspace.for_user(request.user).key)
     enable_secure_delete()
     try:
         with transaction.atomic():
@@ -131,31 +111,29 @@ def reset_scans(request):
             for file in files:
                 file.delete(save=False)
     except OSError:
-        if interactive(request):
-            return JsonResponse({"error": "Reset incomplete. Some files may already be removed. Close open PDFs and retry."}, status=409)
-        messages.error(request, "Reset incomplete. Close any open PDFs and retry. Some files may already be removed.")
+        if wants_json(request):
+            return JsonResponse(
+                {
+                    "error": "Reset incomplete. Some files may already be removed. Close open PDFs and retry."
+                },
+                status=409,
+            )
+        messages.error(
+            request,
+            "Reset incomplete. Close any open PDFs and retry. Some files may already be removed.",
+        )
     else:
-        return completed(request, "Scan history and stored PDFs cleared.", "Scans cleared")
+        return success_response(request, "Scan history and stored PDFs cleared.", "Scans cleared")
     return redirect("/")
 
 
 @never_cache
 def home(request):
-    owner = workspace(request)
+    owner = Workspace.for_user(request.user).key
     if request.method == "POST":
         files = request.FILES.getlist("files")
-        errors = [] if files else ["Choose at least one PDF to scan."]
-        added = skipped = 0
-        for file in files:
-            try:
-                new, duplicates = save_upload(owner, file)
-                added += new
-                skipped += duplicates
-            except OSError:
-                errors.append(f"Could not store {file.name}. Try again.")
-            except (ValueError, RuntimeError, OverflowError):
-                errors.append(f"{file.name} — Unable to verify this PDF. Check its size, text and tax totals.")
-        if errors and not (added or skipped) and interactive(request):
+        added, skipped, errors = scan_files(owner, files)
+        if errors and not (added or skipped) and wants_json(request):
             return JsonResponse({"error": " ".join(errors)}, status=422)
         for error in errors:
             messages.error(request, error)
@@ -163,24 +141,42 @@ def home(request):
             summary = f"Scan complete. Invoices added: {added}. Duplicates skipped: {skipped}."
             if errors:
                 summary += f" Files needing review: {len(errors)}."
-            return completed(request, summary, "Review needed" if errors else "Scan complete")
+            return success_response(
+                request, summary, "Review needed" if errors else "Scan complete"
+            )
         return redirect("/")
     uploads = Upload.objects.filter(owner=owner).order_by("-id").prefetch_related("rows")
     rows = [row for upload in uploads for row in upload.rows.all()]
-    return render(request, "home.html", dict(uploads=uploads, rows=rows,
-                  duplicates=sum(u.repeated for u in uploads),
-                  total=sum(Decimal(r.data["total"]) for r in rows)))
+    return render(
+        request,
+        "home.html",
+        {
+            "uploads": uploads,
+            "columns": [(key, HEADINGS[key]) for key in COLUMNS],
+            "rows": rows,
+            "duplicates": sum(u.repeated for u in uploads),
+            "total": sum(Decimal(r.data["total"]) for r in rows),
+        },
+    )
 
 
 @never_cache
 def preview(request, pk):
-    invoice = get_object_or_404(Invoice.objects.select_related("upload"),
-                                pk=pk, upload__owner=workspace(request))
+    invoice = get_object_or_404(
+        Invoice.objects.select_related("upload"),
+        pk=pk,
+        upload__owner=Workspace.for_user(request.user).key,
+    )
     webp = request.get_preferred_type(["image/png", "image/webp"]) == "image/webp"
     try:
         with invoice.upload.pdf.open("rb") as source:
-            image, page, count = render_page(source, invoice.data, request.GET.get("page"),
-                                             webp=webp, width=request.GET.get("width"))
+            image, page, count = render_page(
+                source,
+                invoice.data,
+                request.GET.get("page"),
+                webp=webp,
+                width=request.GET.get("width"),
+            )
     except (ValueError, RuntimeError, OSError) as error:
         raise Http404("Page unavailable") from error
     response = HttpResponse(image, content_type="image/webp" if webp else "image/png")
@@ -191,7 +187,7 @@ def preview(request, pk):
 
 
 def pdf(request, pk):
-    upload = get_object_or_404(Upload, owner=workspace(request), pk=pk)
+    upload = get_object_or_404(Upload, owner=Workspace.for_user(request.user).key, pk=pk)
     try:
         return FileResponse(upload.pdf.open(), as_attachment=True, filename=upload.name)
     except OSError as error:
@@ -200,32 +196,138 @@ def pdf(request, pk):
 
 @never_cache
 def excel(request):
-    book = Workbook()
-    sheet = book.active
-    sheet.title = "Invoices"
-    sheet.append(["No.", "Invoice number", "Month", "Order date", "Invoice issued",
-                  "Order ID", "Seller name", "Seller's GST", "Buyer's GST", "Billing address",
-                  "First product", "Tax rates", "Net amount", "Tax amount", "IGST amount", "CGST amount", "SGST amount",
-                  "Total amount", "File", "Uploaded (IST)"])
-    keys = "number month date issued order seller gst buyer billing description rates".split()
-    records = Invoice.objects.filter(upload__owner=workspace(request)).select_related("upload").order_by("id")
-    for i, record in enumerate(records.iterator(), 1):
-        data = record.data
-        sheet.append([i, *[data[k] for k in keys],
-                      *[Decimal(data[k]) for k in "net tax IGST CGST SGST total".split()],
-                      record.upload.name, localtime(record.upload.created).replace(tzinfo=None)])
-        for cell in sheet[i+1]:
-            if cell.data_type == "f":
-                cell.data_type = "s"
-            if 13 <= cell.column <= 18:
-                cell.number_format = '#,##0.00'
-    for cell in sheet[1]:
-        cell.font = Font(bold=True, color="FFFFFF")
-        cell.fill = PatternFill("solid", fgColor="174B43")
-        sheet.column_dimensions[get_column_letter(cell.column)].width = 42 if cell.column in (7,10,11,19) else 22
-    sheet.freeze_panes = "C2"
-    sheet.auto_filter.ref = sheet.dimensions
-    output = BytesIO()
-    book.save(output)
+    owner = Workspace.for_user(request.user).key
+    records = Invoice.objects.filter(upload__owner=owner).select_related("upload").order_by("id")
+    return FileResponse(
+        invoice_workbook(records.iterator()), as_attachment=True, filename="Invoices.xlsx"
+    )
+
+
+def archive(records):
+    output = SpooledTemporaryFile(max_size=8 * 1024**2)  # noqa: SIM115 - FileResponse closes the stream
+    seen = set()
+    try:
+        with ZipFile(output, "w") as bundle:
+            for record in records:
+                upload = record.upload
+                if upload.pk in seen:
+                    continue
+                seen.add(upload.pk)
+                name = re.sub(r"[^\w. -]", "_", upload.name)
+                with upload.pdf.open("rb") as source:
+                    bundle.writestr(f"{upload.pk}-{name}", source.read())
+    except OSError:
+        output.close()
+        return JsonResponse({"error": "A PDF is unavailable. Refresh and retry."}, status=409)
     output.seek(0)
-    return FileResponse(output, as_attachment=True, filename="Invoices.xlsx")
+    return FileResponse(output, as_attachment=True, filename="Invoices.zip")
+
+
+def remove_selected(owner, ids):
+    enable_secure_delete()
+    with transaction.atomic():
+        uploads = list(
+            Upload.objects.select_for_update()
+            .filter(owner=owner, pk__in=Invoice.objects.filter(pk__in=ids).values("upload_id"))
+            .order_by("pk")
+        )
+        rows = Invoice.objects.filter(upload__in=uploads, pk__in=ids)
+        if rows.count() != len(ids):
+            raise Http404
+        failed = 0
+        for upload in uploads:
+            if upload.rows.exclude(pk__in=ids).exists():
+                upload.rows.filter(pk__in=ids).delete()
+                continue
+            try:
+                upload.pdf.delete(save=False)
+            except OSError:
+                # Keep the file and its records in history so the user can retry.
+                failed += 1
+            else:
+                upload.delete()
+    return failed
+
+
+@require_POST
+@never_cache
+def bulk(request):
+    owner = Workspace.for_user(request.user).key
+    action = request.POST.get("action") or request.POST.get("bulk_action")
+    selection = request.POST.get("ids", "")
+    if not re.fullmatch(r"[1-9][0-9]{0,17}(?:,[1-9][0-9]{0,17})*", selection):
+        return JsonResponse({"error": "Select at least one invoice."}, status=400)
+    ids = set(map(int, selection.split(",")))
+    if action == "delete" and request.POST.get("confirm") == "delete":
+        failed = remove_selected(owner, ids)
+        if failed:
+            warning = f"Could not delete {failed} PDF(s). Their records were kept. Close the files and retry."
+            messages.error(request, warning)
+            return JsonResponse({"title": "Review needed", "message": warning})
+        return success_response(
+            request,
+            f"Deleted {len(ids)} invoice(s). Shared PDFs still in use were kept.",
+            "Deleted",
+        )
+
+    records = list(
+        Invoice.objects.filter(upload__owner=owner, pk__in=ids)
+        .select_related("upload")
+        .order_by("pk")
+    )
+    if len(records) != len(ids):
+        raise Http404
+    if action == "zip":
+        return archive(records)
+    if action != "excel":
+        return JsonResponse({"error": "Check the requested action."}, status=400)
+    columns = tuple(k for k in COLUMNS if k in request.POST.getlist("columns"))
+    if not columns:
+        return JsonResponse({"error": "Choose at least one column."}, status=400)
+    return FileResponse(
+        invoice_workbook(records, columns), as_attachment=True, filename="Invoices.xlsx"
+    )
+
+
+@never_cache
+def compare(request, pk):
+    owner = Workspace.for_user(request.user).key
+    upload = get_object_or_404(Upload, owner=owner, pk=pk, repeated__gt=0)
+    try:
+        with upload.pdf.open("rb") as source:
+            incoming = extract(source)
+    except (OSError, ValueError, RuntimeError, OverflowError):
+        messages.error(request, "Could not read the duplicate PDF for comparison.")
+        return redirect("/#history")
+    originals = {
+        r.identity: r
+        for r in Invoice.objects.filter(
+            upload__owner=owner,
+            upload_id__lte=pk,
+            identity__in=[invoice_identity(owner, row) for row in incoming],
+        ).select_related("upload")
+    }
+    seen = set()
+    comparisons = []
+    for row in incoming:
+        identity = invoice_identity(owner, row)
+        original = originals.get(identity)
+        if not original:
+            continue
+        # A mixed PDF can introduce an invoice and repeat it on subsequent pages.
+        if original.upload_id == pk and identity not in seen:
+            seen.add(identity)
+            continue
+        fields = [(HEADINGS[k], original.data.get(k, ""), row[k]) for k in row if k in HEADINGS]
+        comparisons.append(
+            {"original": original, "fields": fields, "changes": sum(a != b for _, a, b in fields)}
+        )
+    return render(
+        request,
+        "compare.html",
+        {
+            "upload": upload,
+            "comparisons": comparisons,
+            "missing": max(0, upload.repeated - len(comparisons)),
+        },
+    )
