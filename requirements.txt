@@ -1,5 +1,10 @@
+# Django web application
 Django>=5.2.19,<5.3
+
+# PDF extraction, previews and Excel exports
 PyMuPDF>=1.24.9
 openpyxl>=3.1.5
 Pillow>=12.2.0
+
+# Google sign-in and token verification tests
 google-auth[requests,cryptography]>=2.40,<3

@@ -19,13 +19,13 @@ class Workflow(TestCase):
 
     def test_batch(self):
         with TemporaryDirectory() as folder, self.settings(MEDIA_ROOT=folder):
-            for path in ["all_format_pdf/AMD2-585523.pdf", "all_invoice.pdf", "all_invoice.pdf"]:
+            for path in ["examples/invoice.pdf", "examples/batch.pdf", "examples/batch.pdf"]:
                 with (settings.BASE_DIR / path).open("rb") as file:
                     self.client.post("/", {"files": file})
             self.assertEqual(Invoice.objects.count(), 12)
             self.assertEqual(Upload.objects.last().repeated, 12)
             self.assertTrue(Upload.objects.last().pdf.name.startswith("duplicate/"))
-            self.assertContains(self.client.get("/"), "AMD2-585523")
+            self.assertContains(self.client.get("/"), "DEMO-001")
             self.assertEqual(self.other.get("/pdf/1/").status_code, 404)
             excel = self.client.get("/excel/")
             sheet = load_workbook(BytesIO(b"".join(excel.streaming_content))).active
@@ -35,7 +35,7 @@ class Workflow(TestCase):
 
     def test_selected_invoices(self):
         with TemporaryDirectory() as folder, self.settings(MEDIA_ROOT=folder):
-            with (settings.BASE_DIR / "all_invoice.pdf").open("rb") as pdf:
+            with (settings.BASE_DIR / "examples/batch.pdf").open("rb") as pdf:
                 self.client.post("/", {"files": pdf})
             first, second = Invoice.objects.order_by("pk")[:2]
             selection = {"ids": f"{first.pk},{second.pk}"}
@@ -61,7 +61,7 @@ class Workflow(TestCase):
                 self.assertEqual(len(archive.namelist()), 1)
                 self.assertEqual(
                     archive.read(archive.namelist()[0]),
-                    (settings.BASE_DIR / "all_invoice.pdf").read_bytes(),
+                    (settings.BASE_DIR / "examples/batch.pdf").read_bytes(),
                 )
             self.assertEqual(
                 self.client.post("/bulk/", dict(selection, action="delete")).status_code, 400
@@ -83,7 +83,7 @@ class Workflow(TestCase):
 
     def test_compare_mixed_pdf(self):
         with TemporaryDirectory() as folder, self.settings(MEDIA_ROOT=folder):
-            for path in ("all_format_pdf/AMD2-585523.pdf", "all_invoice.pdf"):
+            for path in ("examples/invoice.pdf", "examples/batch.pdf"):
                 with (settings.BASE_DIR / path).open("rb") as pdf:
                     self.client.post("/", {"files": pdf})
             url = f"/upload/{Upload.objects.last().pk}/compare/"
@@ -102,25 +102,25 @@ class Workflow(TestCase):
         with TemporaryDirectory() as folder, self.settings(MEDIA_ROOT=folder):
             other = self.other
             for client in (self.client, self.client, other):
-                with (settings.BASE_DIR / "all_format_pdf/AMD2-585523.pdf").open("rb") as pdf:
+                with (settings.BASE_DIR / "examples/invoice.pdf").open("rb") as pdf:
                     client.post("/", {"files": pdf})
             files = [u.pdf for u in Upload.objects.order_by("id")]
             self.assertEqual(self.client.get("/reset/").status_code, 405)
             self.client.post("/reset/")
             self.assertEqual(Upload.objects.count(), 3)
             response = self.client.post("/reset/", {"confirm": "delete"}, follow=True)
-            self.assertNotContains(response, "AMD2-585523")
+            self.assertNotContains(response, "DEMO-001")
             self.assertEqual(Upload.objects.count(), 1)
             self.assertEqual(Invoice.objects.count(), 1)
             self.assertEqual([f.storage.exists(f.name) for f in files], [False, False, True])
-            self.assertContains(other.get("/"), "AMD2-585523")
-            with (settings.BASE_DIR / "all_format_pdf/AMD2-585523.pdf").open("rb") as pdf:
+            self.assertContains(other.get("/"), "DEMO-001")
+            with (settings.BASE_DIR / "examples/invoice.pdf").open("rb") as pdf:
                 self.client.post("/", {"files": pdf})
             self.assertEqual(Invoice.objects.count(), 2)
 
     def test_individual_deletion(self):
         with TemporaryDirectory() as folder, self.settings(MEDIA_ROOT=folder):
-            for path in ["all_format_pdf/AMD2-585523.pdf", "all_invoice.pdf"]:
+            for path in ["examples/invoice.pdf", "examples/batch.pdf"]:
                 with (settings.BASE_DIR / path).open("rb") as pdf:
                     self.client.post("/", {"files": pdf})
             single, batch = Upload.objects.order_by("id")
@@ -149,7 +149,7 @@ class Workflow(TestCase):
 
     def test_edit_invoice(self):
         with TemporaryDirectory() as folder, self.settings(MEDIA_ROOT=folder):
-            with (settings.BASE_DIR / "all_invoice.pdf").open("rb") as pdf:
+            with (settings.BASE_DIR / "examples/batch.pdf").open("rb") as pdf:
                 self.client.post("/", {"files": pdf})
             invoice, other = Invoice.objects.order_by("id")[:2]
             url = f"/invoice/{invoice.pk}/edit/"
@@ -188,9 +188,9 @@ class Workflow(TestCase):
 
     def test_preview(self):
         with TemporaryDirectory() as folder, self.settings(MEDIA_ROOT=folder):
-            with (settings.BASE_DIR / "all_invoice.pdf").open("rb") as pdf:
+            with (settings.BASE_DIR / "examples/batch.pdf").open("rb") as pdf:
                 self.client.post("/", {"files": pdf})
-            invoice = Invoice.objects.get(data__number="IN-118")
+            invoice = Invoice.objects.get(data__number="DEMO-002")
             url = f"/invoice/{invoice.pk}/preview/"
             self.assertContains(self.client.get("/"), url)
             edit = self.client.get(f"/invoice/{invoice.pk}/edit/")
@@ -239,7 +239,7 @@ class Workflow(TestCase):
         from django.contrib.staticfiles import finders
 
         with TemporaryDirectory() as folder, self.settings(MEDIA_ROOT=folder):
-            with (settings.BASE_DIR / "all_format_pdf/AMD2-585523.pdf").open("rb") as pdf:
+            with (settings.BASE_DIR / "examples/invoice.pdf").open("rb") as pdf:
                 home = self.client.post("/", {"files": pdf}, follow=True)
             self.assertContains(home, "Invoices added: 1")
             edit = self.client.get(f"/invoice/{Invoice.objects.get().pk}/edit/")
@@ -438,7 +438,7 @@ class InteractionTests(TestCase):
         with TemporaryDirectory() as folder, self.settings(MEDIA_ROOT=folder):
             invalid = SimpleUploadedFile("bad.txt", b"not an invoice")
             self.assertEqual(post("/", {"files": invalid}).status_code, 422)
-            with (settings.BASE_DIR / "all_format_pdf/AMD2-585523.pdf").open("rb") as pdf:
+            with (settings.BASE_DIR / "examples/invoice.pdf").open("rb") as pdf:
                 response = post("/", {"files": [pdf, SimpleUploadedFile("bad.txt", b"bad")]})
             self.assertEqual(response.json()["title"], "Review needed")
             record = Invoice.objects.get()
