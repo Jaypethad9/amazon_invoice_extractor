@@ -47,17 +47,18 @@ function updateSelection() {
   form.querySelector('.outcome').hidden = true;
   const selected = [...fileInput.files];
   const count = selected.length;
+  const extensions = fileInput.accept.split(",");
   const valid =
     count > 0 &&
     count <= 25 &&
-    selected.every((f) => f.size <= 10 * 1024 ** 2 && /\.pdf$/i.test(f.name));
+    selected.every((f) => f.size <= 10 * 1024 ** 2 && extensions.some(ext => f.name.toLowerCase().endsWith(ext)));
   const status = document.getElementById('status');
-  if (!valid) status.textContent = 'Choose up to 25 PDFs under 10 MB each';
-  else status.textContent = count === 1 ? selected[0].name : count + ' PDFs selected';
+  if (!valid) status.textContent = 'Choose up to 25 files under 10 MB each';
+  else status.textContent = count === 1 ? selected[0].name : count + ' files selected';
   buttonState(
     scan,
     valid ? 'ready' : 'idle',
-    valid ? 'Scan invoices' : 'Choose PDFs',
+    valid ? 'Scan invoices' : 'Choose files',
     durationFor('select', 185),
   );
   document.getElementById('clear').hidden = !count;
@@ -65,7 +66,7 @@ function updateSelection() {
 document.getElementById('clear').onclick = () => {
   fileInput.value = '';
   form.querySelector('.outcome').hidden = true;
-  buttonState(scan, 'idle', 'Choose PDFs', durationFor('select', 185));
+  buttonState(scan, 'idle', 'Choose files', durationFor('select', 185));
   document.getElementById('clear').hidden = true;
   document.getElementById('status').textContent = 'Drop your invoices here';
 };
@@ -221,7 +222,7 @@ function enableTools() {
     remove.dataset.warning =
       'Delete ' +
       rows.length +
-      ' selected invoices? Source PDFs are deleted only when no saved invoices remain in them.';
+      ' selected invoices? Source files are deleted only when no saved invoices remain in them.';
     confirmRemoval(remove);
   };
 

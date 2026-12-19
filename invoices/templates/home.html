@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% load static %}
 {% block title %}Amazon invoice dashboard{% endblock %}
-{% block description %}Upload Amazon invoice PDFs, review extracted details, check duplicates and export your invoices to Excel.{% endblock %}
+{% block description %}Upload Amazon invoice PDFs and images, review extracted details, check duplicates and export your invoices to Excel.{% endblock %}
 {% block content %}
   <main class="dashboard">
     <div class="heading">
@@ -21,17 +21,17 @@
       <div class="upload-copy">
         <p class="outcome" role="status" hidden></p>
         <h2 id="status" aria-live="polite">Drop your invoices here</h2>
-        <p>Text-based PDFs only · Up to 25 files · 10 MB and 100 pages per file</p>
+        <p>PDF, TIFF or photos (including HEIC) · Up to 25 files · 10 MB and 100 pages per PDF or TIFF</p>
       </div>
       <input required
              type="file"
              name="files"
              id="files"
              multiple
-             accept=".pdf"
+             accept="{{ accept_files }}"
              hidden>
       <div class="upload-actions">
-        <button id="scan" type="button">Choose PDFs</button>
+        <button id="scan" type="button">Choose files</button>
         <button id="clear" type="button" hidden>Clear selection</button>
       </div>
     </form>
@@ -102,7 +102,7 @@
     <dialog id="reset" aria-labelledby="reset-title">
       <h2 id="reset-title">Delete all scans?</h2>
       <p class="warning">This cannot be undone. Download any records you want to keep first.</p>
-      <p>This deletes your account’s invoice records, scanned PDFs and duplicate PDFs. Files on your computer and previously downloaded spreadsheets stay unchanged.</p>
+      <p>This deletes your account’s invoice records, scanned files and duplicate files. Files on your computer and previously downloaded spreadsheets stay unchanged.</p>
       <p class="outcome" role="status" hidden></p>
       <form method="post" action="/reset/">
         {% csrf_token %}
@@ -112,5 +112,5 @@
     </dialog>
   </main>
   <script src="{% static 'preview.js' %}?v=3"></script>
-  <script src="{% static 'dashboard.js' %}?v=2"></script>
+  <script src="{% static 'dashboard.js' %}?v=4"></script>
 {% endblock %}

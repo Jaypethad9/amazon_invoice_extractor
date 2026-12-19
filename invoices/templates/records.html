@@ -15,7 +15,7 @@
         {% with invoice=row.data %}
           <tr data-id="{{ row.pk }}" data-date="{{ invoice.date }}" data-total="{{ invoice.total }}"
               data-seller="{{ invoice.seller }}" data-gst="{{ invoice.gst }} {{ invoice.buyer }}">
-            <td class="invoice-code"><label><input type="checkbox" class="pick" aria-label="Select {{ invoice.number }}"> <span>{{ invoice.number }}</span></label></td>
+            <td class="invoice-code"><label><input type="checkbox" class="pick" aria-label="Select {{ invoice.number }}"> <span>{{ invoice.number }}{% if row.scanned_page %} <small title="Check against the original">OCR</small>{% endif %}</span></label></td>
             <td>{{ invoice.issued }}</td>
             <td>{{ invoice.seller }}</td>
             <td>₹{{ invoice.tax|floatformat:"2g" }}</td>
@@ -36,7 +36,7 @@
                           {% if row.upload.rows.all|length > 1 %}
                             The shared PDF will still contain this invoice and remain available for the other records.
                           {% else %}
-                            This also deletes the stored PDF {{ row.upload.name }}.
+                            This also deletes the stored file {{ row.upload.name }}.
                           {% endif %}">
                   <svg class="icon" aria-hidden="true"><use href="#ic-trash"/></svg>
                 </button>
@@ -48,7 +48,7 @@
         <tr>
           <td colspan="6" class="empty">
             <svg class="icon" aria-hidden="true"><use href="#ic-file"/></svg>
-            <strong>No invoices yet</strong>Choose PDFs above to scan your first invoice.
+            <strong>No invoices yet</strong>Choose files above to scan your first invoice.
           </td>
         </tr>
       {% endfor %}
@@ -58,7 +58,7 @@
   <table class="file-history" hidden>
     <thead>
       <tr>
-        <th>PDF</th>
+        <th>File</th>
         <th>Uploaded</th>
         <th>Folder</th>
         <th>Invoices</th>
@@ -98,7 +98,7 @@
         <tr>
           <td colspan="6" class="empty">
             <svg class="icon" aria-hidden="true"><use href="#ic-copy"/></svg>
-            <strong>No uploads yet</strong>Scanned and duplicate PDFs will appear here.
+            <strong>No uploads yet</strong>Scanned and duplicate files will appear here.
           </td>
         </tr>
       {% endfor %}

@@ -1,5 +1,5 @@
 import re
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from tempfile import SpooledTemporaryFile
 from zipfile import ZipFile
 
@@ -13,8 +13,9 @@ from django.views.decorators.http import require_POST
 from .exports import COLUMNS, HEADINGS, invoice_workbook
 from .forms import InvoiceForm
 from .models import Invoice, Upload, Workspace
-from .parser import extract, render_page
-from .uploads import invoice_identity, scan_files
+from .ocr import FORMATS
+from .parser import render_page
+from .uploads import invoice_identity, scan_files, scan_source
 
 
 def wants_json(request):
@@ -35,9 +36,15 @@ def edit_invoice(request, pk):
     form = InvoiceForm(request.POST if request.method == "POST" else None, initial=invoice.data)
     if form.is_valid():
         data = form.invoice_data()
+        if invoice.scanned_page:
+            data["_ocr_page"] = invoice.scanned_page
         identity = invoice_identity(owner, data)
         try:
             with transaction.atomic():
+                if invoice.upload.ocr_digest:
+                    Upload.objects.filter(pk=invoice.upload_id, owner=owner).update(
+                        ocr_digest="", ocr_count=0
+                    )
                 updated = Invoice.objects.filter(pk=pk, upload__owner=owner).update(
                     data=data, identity=identity
                 )
@@ -91,10 +98,10 @@ def delete_scan(request, pk, whole_file=False):
             upload.pdf.delete(save=False)
     except OSError:
         if wants_json(request):
-            return JsonResponse({"error": "Close the PDF and try deleting it again."}, status=409)
-        messages.error(request, "Could not delete the PDF. Close it and try again.")
+            return JsonResponse({"error": "Close the file and try deleting it again."}, status=409)
+        messages.error(request, "Could not delete the file. Close it and try again.")
     else:
-        return success_response(request, "Stored PDF and its records deleted.", "File deleted")
+        return success_response(request, "Stored file and its records deleted.", "File deleted")
     return redirect("/")
 
 
@@ -114,16 +121,16 @@ def reset_scans(request):
         if wants_json(request):
             return JsonResponse(
                 {
-                    "error": "Reset incomplete. Some files may already be removed. Close open PDFs and retry."
+                    "error": "Reset incomplete. Some files may already be removed. Close open files and retry."
                 },
                 status=409,
             )
         messages.error(
             request,
-            "Reset incomplete. Close any open PDFs and retry. Some files may already be removed.",
+            "Reset incomplete. Close any open files and retry. Some files may already be removed.",
         )
     else:
-        return success_response(request, "Scan history and stored PDFs cleared.", "Scans cleared")
+        return success_response(request, "Scan history and stored files cleared.", "Scans cleared")
     return redirect("/")
 
 
@@ -152,6 +159,7 @@ def home(request):
         "home.html",
         {
             "uploads": uploads,
+            "accept_files": ",".join((".pdf", *FORMATS)),
             "columns": [(key, HEADINGS[key]) for key in COLUMNS],
             "rows": rows,
             "duplicates": sum(u.repeated for u in uploads),
@@ -173,7 +181,7 @@ def preview(request, pk):
             image, page, count = render_page(
                 source,
                 invoice.data,
-                request.GET.get("page"),
+                request.GET.get("page", invoice.scanned_page),
                 webp=webp,
                 width=request.GET.get("width"),
             )
@@ -191,7 +199,7 @@ def pdf(request, pk):
     try:
         return FileResponse(upload.pdf.open(), as_attachment=True, filename=upload.name)
     except OSError as error:
-        raise Http404("PDF unavailable") from error
+        raise Http404("File unavailable") from error
 
 
 @never_cache
@@ -218,7 +226,7 @@ def archive(records):
                     bundle.writestr(f"{upload.pk}-{name}", source.read())
     except OSError:
         output.close()
-        return JsonResponse({"error": "A PDF is unavailable. Refresh and retry."}, status=409)
+        return JsonResponse({"error": "A file is unavailable. Refresh and retry."}, status=409)
     output.seek(0)
     return FileResponse(output, as_attachment=True, filename="Invoices.zip")
 
@@ -261,7 +269,7 @@ def bulk(request):
     if action == "delete" and request.POST.get("confirm") == "delete":
         failed = remove_selected(owner, ids)
         if failed:
-            warning = f"Could not delete {failed} PDF(s). Their records were kept. Close the files and retry."
+            warning = f"Could not delete {failed} file(s). Their records were kept. Close the files and retry."
             messages.error(request, warning)
             return JsonResponse({"title": "Review needed", "message": warning})
         return success_response(
@@ -295,9 +303,9 @@ def compare(request, pk):
     upload = get_object_or_404(Upload, owner=owner, pk=pk, repeated__gt=0)
     try:
         with upload.pdf.open("rb") as source:
-            incoming = extract(source)
-    except (OSError, ValueError, RuntimeError, OverflowError):
-        messages.error(request, "Could not read the duplicate PDF for comparison.")
+            incoming, _ = scan_source(owner, source)
+    except (OSError, ValueError, RuntimeError, OverflowError, InvalidOperation):
+        messages.error(request, "Could not read the duplicate file for comparison.")
         return redirect("/#history")
     originals = {
         r.identity: r

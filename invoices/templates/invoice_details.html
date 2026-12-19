@@ -8,7 +8,7 @@
   <div class="comparison">
     {% include "preview.html" with invoice=row %}
     <div class="extracted">
-      <strong>Extracted details</strong>
+      <strong>{% if row.scanned_page %}OCR &middot; Check values{% else %}Extracted details{% endif %}</strong>
       <dl tabindex="0" aria-label="Invoice details">
         {% for key, value in row.details %}
           <dt>{{ key|capfirst }}</dt>
@@ -19,7 +19,7 @@
   </div>
   <div class="detail-footer">
     <a href="/pdf/{{ row.upload_id }}/">
-      <svg class="icon" aria-hidden="true"><use href="#ic-export"/></svg>Download PDF
+      <svg class="icon" aria-hidden="true"><use href="#ic-export"/></svg>Download file
     </a>
     <a class="button" href="{% url 'edit_invoice' row.pk %}">Edit invoice</a>
   </div>

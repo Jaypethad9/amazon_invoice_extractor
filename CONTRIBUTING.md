@@ -3,6 +3,7 @@
 Follow the [local setup](README.md#quick-start) and use a branch for your change. Run these commands with the project virtual environment active.
 
 ```sh
+python setup_ocr.py
 python manage.py check
 python manage.py makemigrations --check --dry-run
 python manage.py test invoices

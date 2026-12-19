@@ -27,6 +27,9 @@ class Upload(models.Model):
     pdf = models.FileField(max_length=150)
     created = models.DateTimeField(auto_now_add=True)
     repeated = models.PositiveIntegerField(default=0)
+    # Only complete, unedited OCR batches can supply reusable results.
+    ocr_digest = models.CharField(max_length=64, db_index=True, blank=True, default="")
+    ocr_count = models.PositiveSmallIntegerField(default=0)
 
 
 class Invoice(models.Model):
@@ -35,8 +38,16 @@ class Invoice(models.Model):
     data = models.JSONField()
 
     @property
+    def scanned_page(self):
+        return self.data.get("_ocr_page")
+
+    @property
     def details(self):
-        return [(FIELD_LABELS.get(key, key), value) for key, value in self.data.items()]
+        return [
+            (FIELD_LABELS.get(key, key), value)
+            for key, value in self.data.items()
+            if key != "_ocr_page"
+        ]
 
 
 class Workspace(models.Model):

@@ -1,0 +1,10 @@
+**
+!requirements*.txt
+!manage.py
+!setup_ocr.py
+!portal/
+!portal/**
+!invoices/
+!invoices/**
+**/__pycache__/
+**/*.pyc

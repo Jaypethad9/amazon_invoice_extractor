@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% load static %}
 {% block title %}Edit invoice {{ invoice.data.number }}{% endblock %}
-{% block description %}Compare your original PDF with the extracted fields, correct invoice details and review changes before saving.{% endblock %}
+{% block description %}Compare your original file with the extracted fields, correct invoice details and review changes before saving.{% endblock %}
 {% block content %}
   <main class="editor">
     <div class="heading">
@@ -12,7 +12,7 @@
       <a href="/pdf/{{ invoice.upload_id }}/" class="secondary">
         <svg class="icon" aria-hidden="true">
           <use href="#ic-export" />
-        </svg>Download original PDF</a>
+        </svg>Download original file</a>
       </div>
       <div class="edit-layout">
         {% include "preview.html" %}

@@ -1,4 +1,6 @@
 import re
+from pathlib import Path
+
 from datetime import datetime
 from decimal import Decimal
 from io import BytesIO
@@ -7,12 +9,26 @@ from threading import Lock
 import fitz
 from PIL import Image
 
+from .ocr import (
+    FORMATS,
+    OCR_EDGE,
+    RecognitionError,
+    check_zero_tax_total,
+    document_area,
+    normalize,
+    image_pages,
+    MAX_PAGES,
+    read_columns,
+    recognize,
+    recover_tax_row,
+    read_grid,
+)
+
 # PyMuPDF document access must not overlap across Django request threads.
 pdf_lock = Lock()
-MAX_PAGES = 100
 MAX_PREVIEW_EDGE = 2200
-INVOICE_NUMBER = r"Invoice Number\s*:\s*([\w/-]+)"
-MONEY = r"₹\s*([\d,]+\.\d{2})"
+INVOICE_NUMBER = r"\bInvoice\s*(?:Number\b|No\b\.?|#)\s*[:#-]?\s*([\w/-]+)"
+MONEY = r"(?:\u20b9|INR|Rs\.?)\s*([\d,]+\.\d{2})"
 
 
 def amount(value):
@@ -35,6 +51,15 @@ def find_invoice_page(doc, data):
 
 
 def render_page(file, data, requested, *, webp=False, width=None):
+    suffix = Path(getattr(file, "name", "")).suffix.lower()
+    if suffix in FORMATS:
+        page = 1 if requested is None else int(requested)
+        image, page, count = next(image_pages(file.read(), suffix, page))
+        edge = min(1600, max(800, int(width))) if width is not None else MAX_PREVIEW_EDGE
+        image.thumbnail((edge, edge))
+        output = BytesIO()
+        image.save(output, format="WEBP" if webp else "PNG", lossless=True)
+        return output.getvalue(), page, count
     with pdf_lock, fitz.open(stream=file.read(), filetype="pdf") as doc:
         page = find_invoice_page(doc, data) if requested is None else int(requested)
         if not 1 <= page <= len(doc):
@@ -53,19 +78,118 @@ def render_page(file, data, requested, *, webp=False, width=None):
     return output.getvalue(), page, count
 
 
-def extract(file):
-    with pdf_lock, fitz.open(stream=file.read(), filetype="pdf") as doc:
-        if doc.needs_pass or len(doc) > MAX_PAGES:
-            raise ValueError
-        pages = [page.get_text() for page in doc]
-    rows = []
-    for text in pages:
-        invoice = parse_invoice_page(text)
-        if invoice is not None:
-            rows.append(invoice)
+def is_invoice_footer(page, text):
+    """Recognize Amazon continuation pages with only small decorative images."""
+    if not re.search(r"\bPage\s+(?:[2-9]|\d{2,})\s+of\s+\d+\b", text, re.I):
+        return False
+    if "this invoice is not a demand for payment" not in text.lower():
+        return False
+    if re.search(r"invoice\s*(?:number|no\b|#)|order\s+number|total\b|billing address|\ufffd", text, re.I):
+        return False
+    # A scanned invoice can share the same footer, including multiple image tiles.
+    area = sum(fitz.Rect(info["bbox"]).get_area() for info in page.get_image_info())
+    return area < page.rect.get_area() * 0.1
+
+
+def extract(file, lookup=None):
+    suffix = Path(getattr(file, "name", "")).suffix.lower()
+    content = file.read()
+    with pdf_lock:
+        if suffix in FORMATS:
+            if lookup and (cached := lookup(content)):
+                return cached
+            return [read_scan(image, page) for image, page, _ in image_pages(content, suffix)]
+        with fitz.open(stream=content, filetype="pdf") as doc:
+            if not doc.is_pdf or doc.needs_pass or len(doc) > MAX_PAGES:
+                raise ValueError("Unsupported PDF")
+            rows = []
+            for page in doc:
+                text = page.get_text()
+                try:
+                    invoice = parse_invoice_page(text)
+                except ValueError:
+                    invoice = None
+                if invoice is not None:
+                    rows.append(invoice)
+                    continue
+                if rows and is_invoice_footer(page, text):
+                    continue
+                # Text-only packing slips are common in multi-invoice PDFs.
+                if (
+                    text.strip()
+                    and not re.search(r"invoice\s*(?:number|no\b|#)|total\s*:|\ufffd", text, re.I)
+                    and not page.get_image_info()
+                ):
+                    continue
+                if lookup:
+                    cached = lookup(content)
+                    if cached:
+                        return cached
+                    lookup = None
+                scale = min(220 / 72, OCR_EDGE / max(page.rect.width, page.rect.height, 1))
+                pix = page.get_pixmap(matrix=fitz.Matrix(scale, scale), colorspace=fitz.csGRAY)
+                image = Image.frombytes("L", (pix.width, pix.height), pix.samples)
+                row = read_scan(image, page.number + 1, allow_insert=True)
+                if row:
+                    rows.append(row)
     if not rows:
         raise ValueError("No invoices found")
     return rows
+
+
+def read_scan(image, page, allow_insert=False):
+    if image is not None:
+        image = document_area(image)
+    try:
+        return parse_scan(image, page, allow_insert)
+    except RecognitionError:
+        raise
+    except ValueError:
+        # A second scale can separate a currency sign merged into a price.
+        size = tuple(max(1, round(side * 0.82)) for side in image.size)
+        return parse_scan(image.resize(size, Image.Resampling.LANCZOS), page, allow_insert)
+
+
+def parse_scan(image, page, allow_insert):
+    anchors = {}
+    raw = re.sub(r"(?i)\bOrider Number", "Order Number", recognize(image, anchors))
+    try:
+        text = normalize(recover_tax_row(image, anchors, raw))
+        row = parse_invoice_page(text)
+    except ValueError:
+        row = parse_invoice_page(read_grid(image, anchors, raw))
+    if row is None:
+        if allow_insert and re.search(r"packing slip|delivery note", text, re.I):
+            return None
+        raise ValueError("No readable invoice")
+    check_zero_tax_total(row, raw)
+    if not row["rates"] and Decimal(row["tax"]) == 0:
+        # The currency symbol can obscure a zero amount beside a legible rate.
+        kinds = re.findall(r"(?<![\d.])0(?:\.0+)?\s*%\s*([ICS]GST)\b", raw.upper())
+        row["rates"] = ", ".join(f"0% {kind}" for kind in dict.fromkeys(kinds))
+    # A repeated OCR mistake can make the components agree with an impossible tax.
+    rate = sum(Decimal(rate) for rate in re.findall(r"([\d.]+)%", row["rates"]))
+    net = Decimal(row["net"])
+    tax = Decimal(row["tax"])
+    if net < 0 or tax > net * min(rate, Decimal(100)) / 100 + Decimal("0.10"):
+        raise ValueError("Tax exceeds the printed rates")
+    row.update(read_columns(image, anchors))
+    if row["gst"] and row["gst"] == row["buyer"]:
+        row["gst"] = ""
+    row["_ocr_page"] = page
+    return row
+
+
+def invoice_date(value):
+    if not value:
+        return ""
+    value = re.sub(r"[-/]", ".", value)
+    for fmt in ("%d.%m.%Y", "%Y.%m.%d", "%d %b %Y", "%d %B %Y"):
+        try:
+            return datetime.strptime(value, fmt).strftime("%d.%m.%Y")
+        except ValueError:
+            continue
+    raise ValueError("Unrecognized invoice date")
 
 
 def parse_invoice_page(text):
@@ -80,9 +204,10 @@ def parse_invoice_page(text):
         if "Invoice Number" in text or "TOTAL:" in text or not text.strip():
             raise ValueError("Incomplete invoice page")
         return None
-    date = field(r"Order Date\s*:\s*([\d.]+)")
+    date_value = r"\s*:?\s*(\d{1,4}[./-]\d{1,2}[./-]\d{1,4}|\d{1,2}\s+[a-z]+\s+\d{4})"
+    date = invoice_date(field(r"Order\s+Date" + date_value))
     month = datetime.strptime(date, "%d.%m.%Y").strftime("%B")
-    totals = re.search(r"TOTAL:\s*" + MONEY + r"\s*" + MONEY, text)
+    totals = re.search(r"\bTOTAL\s*:\s*" + MONEY + r"\s*" + MONEY, text, re.I)
     if not totals:
         raise ValueError("Missing invoice totals")
     tax, total = map(amount, totals.groups())
@@ -94,17 +219,17 @@ def parse_invoice_page(text):
     if sum(parts.values()) != tax:
         raise ValueError("GST components do not match the printed tax")
     billing = field(
-        r"Billing Address\s*:\s*([\s\S]+?)(?=GST Registration|State/UT|Shipping Address)"
+        r"Billing Address\s*:\s*([\s\S]+?)(?=GST Registration|GSTIN|State/UT|Shipping Address)"
     )
     return dict(
         number=number,
         month=month,
         date=date,
-        issued=field(r"Invoice Date\s*:\s*([\d.]+)"),
-        order=field(r"Order Number\s*:\s*([\d-]+)"),
-        seller=field(r"Sold By\s*:\s*([^\n]+)"),
-        gst=field(r"GST Registration No\s*:\s*(\w{15})"),
-        buyer=field(r"Billing Address[\s\S]*?GST Registration No\s*:\s*(\w{15})"),
+        issued=invoice_date(field(r"(?:Invoice\s+Date|Date of Issue|Issued On)" + date_value)),
+        order=field(r"Order\s*(?:Number|No\.?|ID|#)\s*[:#]?\s*([\d-]+)"),
+        seller=field(r"(?:Sold By|Supplier|Seller Name)\s*:\s*([^\n]+)"),
+        gst=field(r"(?:GST Registration No\.?|GSTIN)\s*:\s*(\w{15})"),
+        buyer=field(r"Billing Address[\s\S]*?(?:GST Registration No\.?|GSTIN)\s*:\s*(\w{15})"),
         billing=billing,
         description=field(r"Total\s*Amount\s*1\s*([\s\S]*?)(?=\||HSN:|₹)"),
         rates=", ".join(dict.fromkeys(rates)),
