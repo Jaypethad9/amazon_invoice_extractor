@@ -90,16 +90,19 @@ For Google sign-in, configure a web client with `http://localhost:8000` as an au
 
 **Local development only.** The supplied settings enable debug mode and store media under the project root. Before hosting, configure production settings, restrict access to uploaded files, and keep private media outside publicly served directories.
 
-## Container deployment
+## Deployment
 
-Build the provided Dockerfile on a Linux host. It installs the model at build time and serves the application with Gunicorn and WhiteNoise. At runtime, set DJANGO_SECRET_KEY to a persistent random secret and DJANGO_ALLOWED_HOSTS to your comma-separated hostnames. Supply these through your hosting platform. Do not put them in the image.
+On a Linux host, set `DJANGO_SETTINGS_MODULE=portal.deployment`, a persistent random `DJANGO_SECRET_KEY`, and a comma-separated `DJANGO_ALLOWED_HOSTS` list. Set `FOLIO_DATA_DIR` to a private, writable, persistent directory for SQLite and uploads. Keep it outside the static directory.
 
 ```sh
-docker build -t folio .
-docker run --rm -p 127.0.0.1:8000:8000 -e DJANGO_SECRET_KEY -e DJANGO_ALLOWED_HOSTS -v folio-data:/data folio
+python -m pip install -r requirements-deploy.txt
+python setup_ocr.py
+python manage.py collectstatic --noinput
+python manage.py migrate --noinput
+gunicorn portal.wsgi:application --bind 127.0.0.1:8000 --workers 1 --threads 3 --timeout 240
 ```
 
-Place the container behind an HTTPS proxy. Secure session and CSRF cookies require HTTPS. The server uses PORT (default 8000), runs migrations at startup and requires a persistent writable /data volume for SQLite and private uploads. Use a single instance with this configuration. Limit request sizes and configure proxy timeouts for batch scans. OCR is synchronous and CPU-intensive, so start with small batches and measure before increasing concurrency. No paid OCR service is required.
+Use one instance behind an HTTPS proxy on the same host. Disable response buffering for live scan progress and configure request limits and timeouts for batch uploads.
 
 ## Development
 

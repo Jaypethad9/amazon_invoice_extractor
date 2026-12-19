@@ -37,7 +37,6 @@
     <script src="{% static 'interactions.js' %}?v=2"></script>
     {% block content %}{% endblock %}
     <footer class="site-footer">
-      <div>© {% now "Y" %} Folio</div>
       {% if user.is_authenticated %}<a href="/">Dashboard</a>{% else %}<a href="/login/">Log in</a>{% endif %}
       {% if google_client_id and user.is_authenticated and not user.workspace.google_subject %}<a href="/connect-google/">Connect Google</a>{% endif %}
       <a href="mailto:jpethad9@gmail.com">jpethad9@gmail.com</a>
