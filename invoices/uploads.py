@@ -7,7 +7,7 @@ from django.db import transaction
 
 from .models import Invoice, Upload
 from .ocr import FORMATS, RecognitionError
-from .parser import extract
+from .parser import extract, extraction_steps, finish
 
 MAX_FILE_BYTES = 10 * 1024 * 1024
 
@@ -19,6 +19,10 @@ def invoice_identity(owner, row):
 
 
 def scan_source(owner, file):
+    return finish(source_steps(owner, file, False))
+
+
+def source_steps(owner, file, stream):
     """Reuse original invoice rows without storing a second copy of extracted data."""
     suffix = Path(file.name).suffix.lower()
     digest = ""
@@ -42,15 +46,22 @@ def scan_source(owner, file):
             return [data for data, _ in rows]
         return None
 
-    rows = extract(file, lookup=lookup)
+    if stream:
+        rows = yield from extraction_steps(file, lookup)
+    else:
+        rows = extract(file, lookup=lookup)
     return rows, digest
 
 
 def save_upload(owner, file):
+    return finish(upload_steps(owner, file, False))
+
+
+def upload_steps(owner, file, stream):
     suffix = Path(file.name).suffix.lower()
     if file.size > MAX_FILE_BYTES or suffix not in {".pdf", *FORMATS}:
         raise ValueError
-    rows, digest = scan_source(owner, file)
+    rows, digest = yield from source_steps(owner, file, stream)
     file.seek(0)
     with transaction.atomic():
         upload = Upload.objects.create(owner=owner, name=file.name)
@@ -71,12 +82,17 @@ def save_upload(owner, file):
 
 
 def scan_files(owner, files):
+    return finish(scan_steps(owner, files, stream=False))
+
+
+def scan_steps(owner, files, stream=True):
     """Commit each upload independently so one bad file cannot undo a batch."""
     errors = [] if files else ["Choose at least one PDF or image to scan."]
     added = skipped = 0
-    for file in files:
+    for index, file in enumerate(files):
+        yield {"finished": index, "name": file.name}
         try:
-            new, duplicates = save_upload(owner, file)
+            new, duplicates = yield from upload_steps(owner, file, stream)
             added += new
             skipped += duplicates
         except RecognitionError as error:
@@ -87,4 +103,5 @@ def scan_files(owner, files):
             errors.append(
                 f"{file.name} — Cannot verify the invoice. Check file size, image clarity and tax totals."
             )
+        yield {"finished": index + 1, "failed": len(errors)}
     return added, skipped, errors

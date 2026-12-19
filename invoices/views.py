@@ -1,3 +1,4 @@
+import json
 import re
 from decimal import Decimal, InvalidOperation
 from tempfile import SpooledTemporaryFile
@@ -5,7 +6,7 @@ from zipfile import ZipFile
 
 from django.contrib import messages
 from django.db import IntegrityError, connection, transaction
-from django.http import FileResponse, Http404, HttpResponse, JsonResponse
+from django.http import FileResponse, Http404, HttpResponse, JsonResponse, StreamingHttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
@@ -15,7 +16,7 @@ from .forms import InvoiceForm
 from .models import Invoice, Upload, Workspace
 from .ocr import FORMATS
 from .parser import render_page
-from .uploads import invoice_identity, scan_files, scan_source
+from .uploads import invoice_identity, scan_files, scan_source, scan_steps
 
 
 def wants_json(request):
@@ -134,11 +135,36 @@ def reset_scans(request):
     return redirect("/")
 
 
+def scan_events(owner, files):
+    steps = scan_steps(owner, files)
+    while True:
+        try:
+            event = next(steps)
+        except StopIteration as done:
+            added, skipped, errors = done.value
+            break
+        if isinstance(event, tuple):
+            event = {"pages": event[0], "count": event[1]}
+        yield json.dumps(event) + "\n"
+    result = {"message": f"Invoices added: {added}. Duplicates skipped: {skipped}."}
+    if added or skipped:
+        result["title"] = "Review needed" if errors else "Scan complete"
+    if errors:
+        result["error"] = " ".join(errors)
+    yield json.dumps({"result": result}) + "\n"
+
+
 @never_cache
 def home(request):
     owner = Workspace.for_user(request.user).key
     if request.method == "POST":
         files = request.FILES.getlist("files")
+        if request.headers.get("Accept") == "application/x-ndjson":
+            return StreamingHttpResponse(
+                scan_events(owner, files),
+                content_type="application/x-ndjson",
+                headers={"X-Accel-Buffering": "no"},
+            )
         added, skipped, errors = scan_files(owner, files)
         if errors and not (added or skipped) and wants_json(request):
             return JsonResponse({"error": " ".join(errors)}, status=422)

@@ -1,3 +1,4 @@
+import json
 from io import BytesIO
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -27,6 +28,28 @@ class ScanTests(TestCase):
         with (self.sample.parent / "batch.pdf").open("rb") as source:
             self.assertEqual(len(extract(source)), 12)
         recognize.assert_not_called()
+
+    def test_scan_progress_after_each_file(self):
+        with TemporaryDirectory() as folder, self.settings(MEDIA_ROOT=folder):
+            content = self.sample.read_bytes()
+            files = [SimpleUploadedFile(name, content) for name in ("one.pdf", "copy.pdf")]
+            files.append(SimpleUploadedFile("bad.pdf", b"broken"))
+            response = self.client.post("/", {"files": files}, HTTP_ACCEPT="application/x-ndjson")
+            self.assertTrue(response.streaming)
+            events = iter(response.streaming_content)
+            self.assertEqual(json.loads(next(events))["finished"], 0)
+            self.assertEqual(Upload.objects.count(), 0)
+            self.assertEqual(json.loads(next(events)), {"pages": 0, "count": 1})
+            self.assertEqual(json.loads(next(events)), {"pages": 1, "count": 1})
+            self.assertEqual(json.loads(next(events))["finished"], 1)
+            self.assertEqual(Upload.objects.count(), 1)
+            tail = [json.loads(event) for event in events]
+            self.assertEqual(tail[-2], {"finished": 3, "failed": 1})
+            result = tail[-1]["result"]
+            self.assertEqual(result["title"], "Review needed")
+            self.assertIn("bad.pdf", result["error"])
+            self.assertIn("Duplicates skipped: 1", result["message"])
+            self.assertEqual(Invoice.objects.count(), 1)
 
     def test_image_workflow(self):
         with TemporaryDirectory() as folder, self.settings(MEDIA_ROOT=folder):

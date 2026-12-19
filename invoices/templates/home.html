@@ -19,9 +19,14 @@
       {% csrf_token %}
       <img src="{% static 'ledger.svg' %}?v=3" alt="" width="180" height="122">
       <div class="upload-copy">
+        <div class="scan-progress" hidden>
+          <progress aria-label="Files processed"></progress>
+          <span></span>
+        </div>
         <p class="outcome" role="status" hidden></p>
+        <a class="scan-review" href="/" hidden>View updated dashboard</a>
         <h2 id="status" aria-live="polite">Drop your invoices here</h2>
-        <p>PDF, TIFF or photos (including HEIC) · Up to 25 files · 10 MB and 100 pages per PDF or TIFF</p>
+        <p>PDF or photos (including HEIC) · Up to 25 files · 10 MB and 100 pages per PDF or TIFF</p>
       </div>
       <input required
              type="file"
@@ -112,5 +117,5 @@
     </dialog>
   </main>
   <script src="{% static 'preview.js' %}?v=3"></script>
-  <script src="{% static 'dashboard.js' %}?v=4"></script>
+  <script src="{% static 'dashboard.js' %}?v=5"></script>
 {% endblock %}

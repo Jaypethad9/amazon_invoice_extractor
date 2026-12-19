@@ -45,6 +45,7 @@ for (const dialog of document.querySelectorAll('#remove,#reset')) {
 function updateSelection() {
   if (form.dataset.busy) return;
   form.querySelector('.outcome').hidden = true;
+  form.querySelector('.scan-progress').hidden = true;
   const selected = [...fileInput.files];
   const count = selected.length;
   const extensions = fileInput.accept.split(",");
@@ -66,6 +67,7 @@ function updateSelection() {
 document.getElementById('clear').onclick = () => {
   fileInput.value = '';
   form.querySelector('.outcome').hidden = true;
+  form.querySelector('.scan-progress').hidden = true;
   buttonState(scan, 'idle', 'Choose files', durationFor('select', 185));
   document.getElementById('clear').hidden = true;
   document.getElementById('status').textContent = 'Drop your invoices here';
@@ -83,9 +85,53 @@ form.ondrop = (e) => {
   fileInput.files = e.dataTransfer.files;
   updateSelection();
 };
-form.onsubmit = (event) => {
+const progressBox = form.querySelector('.scan-progress');
+const meter = progressBox.querySelector('progress');
+const counter = progressBox.querySelector('span');
+
+async function readScan(response, status) {
+  scan.querySelector('.action-label').textContent = 'Scanning…';
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let name = '';
+  let finished = 0;
+  while (true) {
+    const chunk = await reader.read();
+    if (chunk.done) throw new Error('Scan interrupted. Check file history before retrying.');
+    buffer += decoder.decode(chunk.value, { stream: true });
+    const lines = buffer.split('\n');
+    buffer = lines.pop();
+    for (const line of lines) {
+      const event = JSON.parse(line);
+      if (event.result) return event.result;
+      if (event.name) name = event.name;
+      if (event.finished !== undefined) finished = event.finished;
+      const fraction = event.count ? event.pages / event.count : 0;
+      // The last page can finish before the database transaction commits.
+      if (fraction < 1) meter.value = finished + fraction;
+      counter.textContent = finished + ' of ' + meter.max + ' files processed';
+      if (event.count) {
+        counter.textContent += ' · ' + event.pages + ' of ' + event.count + ' pages processed';
+      }
+      if (event.name || event.count) {
+        status.textContent = (fraction === 1 ? 'Saving ' : 'Scanning ') + name;
+      } else {
+        status.textContent = event.failed ? 'Files needing review · ' + event.failed : 'File processed';
+      }
+    }
+  }
+}
+
+form.onsubmit = async (event) => {
   event.preventDefault();
-  if (scan.dataset.state === 'ready') commitAction(form, scan, 'Scanning...', form);
+  if (scan.dataset.state !== 'ready' || form.dataset.busy) return;
+  progressBox.hidden = false;
+  meter.max = fileInput.files.length;
+  meter.value = 0;
+  counter.textContent = 'Waiting for the server';
+  await commitAction(form, scan, 'Uploading…', form, readScan);
+  if (!form.dataset.busy) progressBox.hidden = true;
 };
 tables.forEach((table) => {
   const headers = table.tHead.rows[0].cells;

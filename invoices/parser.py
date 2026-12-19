@@ -91,7 +91,20 @@ def is_invoice_footer(page, text):
     return area < page.rect.get_area() * 0.1
 
 
+def finish(steps):
+    """Run a progress generator synchronously and return its final result."""
+    while True:
+        try:
+            next(steps)
+        except StopIteration as done:
+            return done.value
+
+
 def extract(file, lookup=None):
+    return finish(extraction_steps(file, lookup))
+
+
+def extraction_steps(file, lookup=None):
     suffix = Path(getattr(file, "name", "")).suffix.lower()
     content = file.read()
     with pdf_lock:
@@ -99,11 +112,21 @@ def extract(file, lookup=None):
             if lookup and (cached := lookup(content)):
                 return cached
             return [read_scan(image, page) for image, page, _ in image_pages(content, suffix)]
-        with fitz.open(stream=content, filetype="pdf") as doc:
-            if not doc.is_pdf or doc.needs_pass or len(doc) > MAX_PAGES:
+        try:
+            doc = fitz.open(stream=content, filetype="pdf")
+        except fitz.mupdf.FzErrorBase as exc:
+            raise ValueError("Unreadable PDF") from exc
+    try:
+        with pdf_lock:
+            count = len(doc)
+            if not doc.is_pdf or doc.needs_pass or count > MAX_PAGES:
                 raise ValueError("Unsupported PDF")
-            rows = []
-            for page in doc:
+        rows = []
+        for index in range(count):
+            # Never hold the PyMuPDF lock while waiting for a network write.
+            yield index, count
+            with pdf_lock:
+                page = doc[index]
                 text = page.get_text()
                 try:
                     invoice = parse_invoice_page(text)
@@ -132,8 +155,12 @@ def extract(file, lookup=None):
                 row = read_scan(image, page.number + 1, allow_insert=True)
                 if row:
                     rows.append(row)
+    finally:
+        with pdf_lock:
+            doc.close()
     if not rows:
         raise ValueError("No invoices found")
+    yield count, count
     return rows
 
 

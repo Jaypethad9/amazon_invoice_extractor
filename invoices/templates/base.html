@@ -7,7 +7,7 @@
     <title>Folio · {% block title %}{% endblock %}</title>
     <meta name="description" content="{% block description %}{% endblock %}">
     <link rel="icon" href="{% static 'folio.svg' %}?v=3" type="image/svg+xml">
-    <link rel="stylesheet" href="{% static 'app.css' %}?v=studio-9">
+    <link rel="stylesheet" href="{% static 'app.css' %}?v=studio-10">
   </head>
   <body id="top">
     {% include "icons.html" %}
@@ -34,7 +34,7 @@
         {% endif %}
       </nav>
     </header>
-    <script src="{% static 'interactions.js' %}"></script>
+    <script src="{% static 'interactions.js' %}?v=2"></script>
     {% block content %}{% endblock %}
     <footer class="site-footer">
       <div>© {% now "Y" %} Folio</div>

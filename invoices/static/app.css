@@ -1533,7 +1533,31 @@ button[data-state='partial'] {
   padding: 4px 0;
   margin: 0;
 }
-#upload .outcome:not([hidden]) ~ * {
+#upload .upload-copy {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.scan-progress {
+  margin-bottom: 10px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.scan-progress progress {
+  display: block;
+  width: 100%;
+  height: 10px;
+  margin-bottom: 8px;
+  border: 0;
+  border-radius: 10px;
+  background: #ffffff40;
+  appearance: none;
+}
+.scan-progress progress::-webkit-progress-bar { background: transparent; }
+.scan-progress progress::-webkit-progress-value { background: white; border-radius: 10px; }
+.scan-progress progress::-moz-progress-bar { background: white; border-radius: 10px; }
+#upload .scan-review { color: white; text-decoration: underline; }
+#upload .outcome:not([hidden]) ~ :not(.scan-review) {
   display: none;
 }
 #upload:has(.outcome:not([hidden])) {

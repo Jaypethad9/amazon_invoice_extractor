@@ -121,7 +121,7 @@ function trackAction(button, primaryIcon) {
   button.dataset.state = 'idle';
 }
 
-async function commitAction(form, button, pending, surface) {
+async function commitAction(form, button, pending, surface, stream = null) {
   if (surface.dataset.busy) return;
   const before = button.querySelector('.action-label').textContent;
   const initial = button.dataset.state;
@@ -142,11 +142,11 @@ async function commitAction(form, button, pending, surface) {
     const response = await fetch(form.action, {
       method: 'POST',
       body: data,
-      headers: { Accept: 'application/json' },
+      headers: { Accept: stream ? 'application/x-ndjson' : 'application/json' },
     });
     if (
       response.redirected ||
-      !response.headers.get('content-type')?.includes('application/json')
+      !response.headers.get('content-type')?.includes(stream ? 'application/x-ndjson' : 'application/json')
     ) {
       throw new Error(
         response.redirected
@@ -154,7 +154,7 @@ async function commitAction(form, button, pending, surface) {
           : 'Could not confirm the change. Check the dashboard before retrying.',
       );
     }
-    const result = await response.json();
+    const result = stream ? await stream(response, status) : await response.json();
     if (!response.ok || !result.title)
       throw new Error(result.error || 'Check your entries and try again.');
     // A fast response should not flash a loading icon for a single frame.
@@ -166,6 +166,11 @@ async function commitAction(form, button, pending, surface) {
     surface.dataset.busy = partial ? 'partial' : 'done';
     status.scrollIntoView({ block: 'nearest' });
     move(status, [{ clipPath: 'inset(0 100% 0 0)' }, { clipPath: 'inset(0 0 0 0)' }], duration);
+    if (partial && stream) {
+      status.textContent += ' Action needed. ' + result.error;
+      surface.querySelector('.scan-review').hidden = false;
+      return;
+    }
     setTimeout(() => location.replace('/'), partial ? 1550 : 1050);
   } catch (error) {
     delete surface.dataset.busy;
