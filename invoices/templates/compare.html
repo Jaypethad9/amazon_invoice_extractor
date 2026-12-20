@@ -1,24 +1,88 @@
 {% extends "base.html" %}
+{% load static %}
 {% block title %}Compare duplicate invoices{% endblock %}
 {% block description %}Review duplicate invoice details alongside the saved values in your workspace.{% endblock %}
 {% block content %}
-<main class="dashboard comparison">
-  <a href="/#history">Back to file history</a>
+<main class="duplicate-review">
+  <a class="review-back" href="/#history">
+    <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></svg>
+    File history
+  </a>
   <h1>Compare duplicates</h1>
-  <p>Uploaded file <a href="/pdf/{{ upload.pk }}/">{{ upload.name }}</a></p>
-  {% if missing %}<p class="notice">{{ missing }} skipped invoice{{ missing|pluralize }} could not be matched. The saved record may have changed or been deleted.</p>{% endif %}
+  <p>Review the uploaded file against your saved invoices.</p>
+  {% if missing %}
+    <p class="notice">{{ missing }} skipped invoice{{ missing|pluralize }} could not be matched. The saved record may have changed or been deleted.
+      <a href="/pdf/{{ upload.pk }}/">View uploaded file</a>
+    </p>
+  {% endif %}
+  {% if comparisons|length > 1 %}
+    <p class="review-position" role="status" hidden></p>
+  {% endif %}
+  <section class="review-deck" aria-label="Invoice comparisons">
+    {% if comparisons|length > 1 %}
+      <button class="review-side previous" type="button" aria-label="Previous comparison" hidden>
+        <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></svg>
+        <span></span>
+      </button>
+      <button class="review-side next" type="button" aria-label="Next comparison" hidden>
+        <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>
+        <span></span>
+      </button>
+    {% endif %}
   {% for item in comparisons %}
-    <details class="panel" {% if forloop.first %}open{% endif %}>
-      <summary><span>{{ item.original.data.number }}</span> <b>{% if item.changes %}{{ item.changes }} difference{{ item.changes|pluralize }}{% else %}All fields match{% endif %}</b></summary>
-      <p>Saved file <a href="/pdf/{{ item.original.upload_id }}/">{{ item.original.upload.name }}</a></p>
-      {% for label, saved, incoming in item.fields %}
-        <div class="compare-field {% if saved != incoming %}changed{% endif %}">
-          <strong>{{ label }}{% if saved != incoming %} &middot; Changed{% endif %}</strong>
-          <div><small>Saved</small>{{ saved|default:"(empty)" }}</div>
-          <div><small>Duplicate</small>{{ incoming|default:"(empty)" }}</div>
+    <details class="panel review-card" data-number="{{ item.original.data.number }}" {% if forloop.first %}open{% endif %}>
+      <summary>
+        <span class="review-id">
+          <svg class="icon" aria-hidden="true"><use href="#ic-copy"/></svg>
+          <span><small>Invoice number</small>{{ item.original.data.number }}</span>
+        </span>
+        <span class="review-state">
+          {% if item.changes %}
+            <svg class="icon" aria-hidden="true"><use href="#ic-alert"/></svg>
+            {{ item.changes }} difference{{ item.changes|pluralize }}
+          {% else %}
+            <svg class="icon" aria-hidden="true"><use href="#ic-check"/></svg>
+            All fields match
+          {% endif %}
+        </span>
+        <svg class="icon review-chevron" aria-hidden="true" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+      </summary>
+      <div class="review-grid review-sources">
+        <div>
+          <strong>{{ item.fields|length }} fields</strong>
+          {% if item.changes %}
+            <label><input type="checkbox"> Differences only</label>
+          {% endif %}
         </div>
-      {% endfor %}
+        <div>
+          <strong>Saved invoice</strong>
+          <a href="/pdf/{{ item.original.upload_id }}/">
+            <svg class="icon" aria-hidden="true"><use href="#ic-file"/></svg>
+            <span>{{ item.original.upload.name }}</span>
+          </a>
+        </div>
+        <div>
+          <strong>Duplicate upload</strong>
+          <a href="/pdf/{{ upload.pk }}/">
+            <svg class="icon" aria-hidden="true"><use href="#ic-file"/></svg>
+            <span>{{ upload.name }}</span>
+          </a>
+        </div>
+      </div>
+      <dl>
+        {% for label, saved, incoming in item.fields %}
+          <div class="review-grid review-row{% if saved != incoming %} changed{% endif %}">
+            <dt>{{ label }}{% if saved != incoming %}<small>Different</small>{% endif %}</dt>
+            <dd><small>Saved invoice</small>{{ saved|default_if_none:""|default:"(empty)" }}</dd>
+            <dd><small>Duplicate upload</small>{{ incoming|default_if_none:""|default:"(empty)" }}</dd>
+          </div>
+        {% endfor %}
+      </dl>
     </details>
   {% endfor %}
+  </section>
+  {% if comparisons|length > 1 %}
+    <script src="{% static 'compare.js' %}"></script>
+  {% endif %}
 </main>
 {% endblock %}
