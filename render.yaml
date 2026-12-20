@@ -1,0 +1,30 @@
+services:
+  - type: web
+    name: folio-invoices
+    runtime: python
+    region: singapore
+    plan: free
+    buildCommand: pip install -r requirements-render.txt && python setup_ocr.py && python manage.py collectstatic --noinput
+    startCommand: bash render-start.sh
+    healthCheckPath: /login/
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.12"
+      - key: DJANGO_SETTINGS_MODULE
+        value: portal.render
+      - key: DJANGO_SECRET_KEY
+        generateValue: true
+      - key: OMP_THREAD_LIMIT
+        value: "1"
+      - key: DATABASE_URL
+        sync: false
+      - key: S3_ENDPOINT_URL
+        sync: false
+      - key: S3_REGION
+        sync: false
+      - key: S3_ACCESS_KEY_ID
+        sync: false
+      - key: S3_SECRET_ACCESS_KEY
+        sync: false
+      - key: S3_BUCKET
+        value: folio-invoices

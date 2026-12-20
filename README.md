@@ -125,6 +125,26 @@ For Google sign-in, configure a web client with `http://localhost:8000` as an au
 
 ## Deployment
 
+### Render Free with Supabase
+
+1. [Create a dedicated Supabase Free project](https://supabase.com/dashboard/new) in Singapore. Save the database password in a password manager.
+2. In Storage, create a **private** bucket named `folio-invoices`. Generate [S3 credentials](https://supabase.com/docs/guides/storage/s3/authentication). These keys have broad access to project storage.
+3. Open your existing Render Blueprint or [create one from this repository](https://render.com/deploy?repo=https://github.com/Jaypethad9/amazon_invoice_extractor). Enter these values privately in Render.
+
+| Variable | Where to find it |
+| --- | --- |
+| `DATABASE_URL` | Supabase Connect → [Session pooler](https://supabase.com/docs/guides/database/connecting-to-postgres), port 5432. Replace the password placeholder with the URL-encoded database password. |
+| `S3_ENDPOINT_URL` | Storage S3 endpoint ending in `/storage/v1/s3` |
+| `S3_REGION` | Region shown in the S3 settings |
+| `S3_ACCESS_KEY_ID` | Generated S3 access key ID |
+| `S3_SECRET_ACCESS_KEY` | Matching S3 secret key |
+
+Render generates the Django secret. Startup creates the private `folio` schema and runs migrations. Keep this schema outside the Supabase Data API. Local accounts and invoices stay on your computer. Test a demo upload and download after deployment.
+
+[Render Free](https://render.com/docs/free) sleeps after 15 minutes of inactivity. Accounts and uploads survive web service restarts. [Supabase Free](https://supabase.com/pricing) can pause after a week of inactivity. Keep independent backups of the database and files.
+
+### Self-hosted Linux
+
 On a Linux host, set `DJANGO_SETTINGS_MODULE=portal.deployment`, a persistent random `DJANGO_SECRET_KEY`, and a comma-separated `DJANGO_ALLOWED_HOSTS` list. Set `FOLIO_DATA_DIR` to a private, writable, persistent directory for SQLite and uploads. Keep it outside the static directory.
 
 ```sh

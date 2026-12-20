@@ -1,0 +1,5 @@
+-r requirements-deploy.txt
+dj-database-url>=2.3,<4
+psycopg[binary]>=3.2,<4
+django-storages[s3]>=1.14.6,<2
+boto3>=1.36,<2
