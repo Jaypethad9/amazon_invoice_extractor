@@ -125,23 +125,13 @@ For Google sign-in, configure a web client with `http://localhost:8000` as an au
 
 ## Deployment
 
-### Render Free with Supabase
+### Render Free demo
 
-1. [Create a dedicated Supabase Free project](https://supabase.com/dashboard/new) in Singapore. Save the database password in a password manager.
-2. In Storage, create a **private** bucket named `folio-invoices`. Generate [S3 credentials](https://supabase.com/docs/guides/storage/s3/authentication). These keys have broad access to project storage.
-3. Open your existing Render Blueprint or [create one from this repository](https://render.com/deploy?repo=https://github.com/Jaypethad9/amazon_invoice_extractor). Enter these values privately in Render.
+[Deploy with Render](https://render.com/deploy?repo=https://github.com/Jaypethad9/amazon_invoice_extractor) using the included Blueprint. Startup runs Django migrations on local SQLite. Private uploads and the database live in separate paths under the temporary directory.
 
-| Variable | Where to find it |
-| --- | --- |
-| `DATABASE_URL` | Supabase Connect → [Session pooler](https://supabase.com/docs/guides/database/connecting-to-postgres), port 5432. Replace the password placeholder with the URL-encoded database password. |
-| `S3_ENDPOINT_URL` | Storage S3 endpoint ending in `/storage/v1/s3` |
-| `S3_REGION` | Region shown in the S3 settings |
-| `S3_ACCESS_KEY_ID` | Generated S3 access key ID |
-| `S3_SECRET_ACCESS_KEY` | Matching S3 secret key |
+**Data is temporary.** [Render Free](https://render.com/docs/free) spins down after 15 idle minutes. A spin-down, restart or redeploy clears accounts, sessions, invoice history and uploads. Use sample invoices and download exports before leaving. Register again after a reset or sign in with Google to create a fresh workspace.
 
-Render generates the Django secret. Startup creates the private `folio` schema and runs migrations. Keep this schema outside the Supabase Data API. Local accounts and invoices stay on your computer. Test a demo upload and download after deployment.
-
-[Render Free](https://render.com/docs/free) sleeps after 15 minutes of inactivity. Accounts and uploads survive web service restarts. [Supabase Free](https://supabase.com/pricing) can pause after a week of inactivity. Keep independent backups of the database and files.
+Username login works by default. For Google login, set `GOOGLE_CLIENT_ID` in Render and register the exact HTTPS origin in Google's authorized JavaScript origins, without a path or trailing slash.
 
 ### Self-hosted Linux
 
