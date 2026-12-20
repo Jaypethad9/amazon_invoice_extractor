@@ -19,6 +19,35 @@ function mountPreview(original) {
   const paper = original.querySelector('.paper');
   const status = original.querySelector('small');
   const [previous, next] = original.querySelectorAll('button');
+  const expand = original.querySelector('.expand-preview');
+  expand.onclick = () => {
+    // Move the live viewer so page navigation and pending requests are preserved.
+    const modal = document.createElement('dialog');
+    modal.className = 'screen-preview';
+    modal.setAttribute('aria-label', 'Original document');
+    const slot = document.createComment('preview');
+    const close = document.createElement('button');
+    close.textContent = 'Done';
+    close.type = 'button';
+    original.replaceWith(slot);
+    expand.replaceWith(close);
+    modal.append(original);
+    document.body.append(modal);
+    function exitPreview() {
+      modal.close();
+      close.replaceWith(expand);
+      slot.replaceWith(original);
+      modal.remove();
+      expand.focus({ preventScroll: true });
+    }
+    close.onclick = exitPreview;
+    modal.oncancel = event => {
+      event.preventDefault();
+      exitPreview();
+    };
+    modal.showModal();
+    close.focus();
+  };
   const controller = new AbortController();
   const { signal } = controller;
   // Keep small text crisp at desktop zoom levels and on high-density phones.
@@ -108,6 +137,6 @@ function mountPreview(original) {
     clearTimeout(timer);
     controller.abort();
     paper.replaceChildren();
-    previous.onclick = next.onclick = null;
+    previous.onclick = next.onclick = expand.onclick = null;
   };
 }

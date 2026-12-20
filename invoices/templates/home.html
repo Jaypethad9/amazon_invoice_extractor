@@ -116,6 +116,17 @@
       </form>
     </dialog>
   </main>
-  <script src="{% static 'preview.js' %}?v=3"></script>
-  <script src="{% static 'dashboard.js' %}?v=5"></script>
+  <input type="file" id="camera" accept="image/*" capture="environment" hidden>
+  <nav class="quick-actions" aria-label="Invoice shortcuts">
+    <a href="#upload"><svg class="icon" aria-hidden="true"><use href="#ic-upload"/></svg>Upload</a>
+    <button type="button" id="take-photo">
+      <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
+        <path d="M3 6h4l2-3h6l2 3h4v15H3z"/><circle cx="12" cy="13" r="4"/>
+      </svg>Camera
+    </button>
+    <a href="#invoices"><svg class="icon" aria-hidden="true"><use href="#ic-file"/></svg>Invoices</a>
+    <a href="#history"><svg class="icon" aria-hidden="true"><use href="#ic-clock"/></svg>History</a>
+  </nav>
+  <script src="{% static 'preview.js' %}?v=4"></script>
+  <script src="{% static 'dashboard.js' %}?v=6"></script>
 {% endblock %}

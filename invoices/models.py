@@ -42,12 +42,14 @@ class Invoice(models.Model):
         return self.data.get("_ocr_page")
 
     @property
-    def details(self):
-        return [
-            (FIELD_LABELS.get(key, key), value)
-            for key, value in self.data.items()
-            if key != "_ocr_page"
-        ]
+    def detail_sections(self):
+        groups = (
+            ("Invoice & order", ("number", "issued", "order", "date", "month", "description")),
+            ("Seller & billing", ("seller", "gst", "buyer", "billing")),
+            ("Amounts & taxes", ("net", "rates", "IGST", "CGST", "SGST", "tax", "total")),
+        )
+        for title, keys in groups:
+            yield title, [(FIELD_LABELS.get(k, k.capitalize()), self.data.get(k)) for k in keys]
 
 
 class Workspace(models.Model):

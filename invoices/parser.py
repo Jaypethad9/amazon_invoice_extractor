@@ -13,6 +13,7 @@ from .ocr import (
     FORMATS,
     OCR_EDGE,
     RecognitionError,
+    camera_page,
     check_zero_tax_total,
     document_area,
     normalize,
@@ -165,19 +166,26 @@ def extraction_steps(file, lookup=None):
 
 
 def read_scan(image, page, allow_insert=False):
-    if image is not None:
+    photo = camera_page(image) if image is not None else None
+    if photo is not None:
+        image = photo
+    elif image is not None:
         image = document_area(image)
+    # Downsampling a photographed screen reduces pixel patterns. Keep the
+    # full-resolution page for small product text and as a fallback.
+    def reduced():
+        size = tuple(max(1, round(side * 0.82)) for side in image.size)
+        return image.resize(size, Image.Resampling.LANCZOS)
+
     try:
-        return parse_scan(image, page, allow_insert)
+        return parse_scan(reduced() if photo is not None else image, page, allow_insert, photo)
     except RecognitionError:
         raise
     except ValueError:
-        # A second scale can separate a currency sign merged into a price.
-        size = tuple(max(1, round(side * 0.82)) for side in image.size)
-        return parse_scan(image.resize(size, Image.Resampling.LANCZOS), page, allow_insert)
+        return parse_scan(image if photo is not None else reduced(), page, allow_insert, photo)
 
 
-def parse_scan(image, page, allow_insert):
+def parse_scan(image, page, allow_insert, photo=None):
     anchors = {}
     raw = re.sub(r"(?i)\bOrider Number", "Order Number", recognize(image, anchors))
     try:
@@ -200,7 +208,7 @@ def parse_scan(image, page, allow_insert):
     tax = Decimal(row["tax"])
     if net < 0 or tax > net * min(rate, Decimal(100)) / 100 + Decimal("0.10"):
         raise ValueError("Tax exceeds the printed rates")
-    row.update(read_columns(image, anchors))
+    row.update(read_columns(image, anchors, photo))
     if row["gst"] and row["gst"] == row["buyer"]:
         row["gst"] = ""
     row["_ocr_page"] = page

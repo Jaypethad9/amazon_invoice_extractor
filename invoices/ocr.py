@@ -5,9 +5,10 @@ import re
 from decimal import Decimal
 from io import BytesIO
 from pathlib import Path
+from statistics import median
 
 import fitz
-from PIL import Image, ImageOps
+from PIL import Image, ImageChops, ImageFilter, ImageOps
 
 FORMATS = {
     ".png": "PNG",
@@ -77,6 +78,72 @@ def image_pages(content, extension, requested=None):
                 yield image, page, count
     except (OSError, Image.DecompressionBombError, SyntaxError, EOFError, RuntimeError) as exc:
         raise RecognitionError("Cannot read this image. Check its format and resolution.") from exc
+
+
+def camera_page(image):
+    """Rectify a bright, tilted page surrounded by a dark screen or desk."""
+    gray = image if image.mode == "L" else image.convert("L")
+    width, height = gray.size
+    if min(gray.size) < 200:
+        return None
+    corners = ((0, 0), (width-1, 0), (0, height-1), (width-1, height-1))
+    if sum(gray.getpixel(point) < 100 for point in corners) < 3:
+        return None
+
+    mask = gray.point(lambda p: 255 if p > 145 else 0)
+
+    def borders(mask):
+        # Sample the middle of each edge. Median slopes reject isolated
+        # bright objects such as the cursor and the photo viewer's toolbar.
+        width, height = mask.size
+        samples = []
+        run = bytes([255]) * max(4, width // 100)
+        for i in range(20, 81, 2):
+            y = i * height // 100
+            line = mask.crop((0, y, width, y + 1)).tobytes()
+            start, end = line.find(run), line.rfind(run) + len(run)
+            if start >= 0 and end - start > width * .45:
+                samples.append((y, start, end))
+        if len(samples) < 18:
+            return None
+
+        def fit(k):
+            slopes = [(v[k] - u[k]) / (v[0] - u[0]) for u in samples for v in samples
+                      if v[0] - u[0] > height * .2]
+            slope = median(slopes)
+            offset = median(p[k] - slope * p[0] for p in samples)
+            return slope, offset
+
+        return fit(1), fit(2)
+
+    sides = borders(mask)
+    ends = borders(mask.transpose(Image.Transpose.TRANSPOSE))
+    if not sides or not ends:
+        return None
+    tilt = max(abs(m) for m, _ in (*sides, *ends))
+    if not .005 < tilt < .35:
+        return None
+
+    def corner(side, end):
+        m, c = side
+        n, d = end
+        x = (m * d + c) / (1 - m * n)
+        return x, n * x + d
+
+    left, right = sides
+    top, bottom = ends
+    quad = (corner(left, top) + corner(left, bottom)
+            + corner(right, bottom) + corner(right, top))
+    if any(not 0 <= value <= gray.size[i % 2] for i, value in enumerate(quad)):
+        return None
+    x1, y1, x2, y2, x3, y3, x4, y4 = quad
+    size = round((x3 + x4 - x1 - x2) / 2), round((y2 + y3 - y1 - y4) / 2)
+    if size[0] < width * .4 or size[1] < height * .5:
+        return None
+    page = gray.transform(size, Image.Transform.QUAD, quad, Image.Resampling.BICUBIC)
+    # Remove uneven illumination without blurring the text itself.
+    background = page.filter(ImageFilter.BoxBlur(max(5, round(size[0] / 62))))
+    return ImageChops.subtract(page, background, scale=.65, offset=250)
 
 
 def document_area(image):
@@ -290,6 +357,8 @@ GSTIN = re.compile(r"\b\d{2}[A-Z]{5}\d{4}[A-Z][A-Z0-9]Z[A-Z0-9]\b")
 
 
 def registration(text):
+    # Tesseract sometimes puts the final three GSTIN characters on a new line.
+    text = re.sub(r"\b([0-9O]{2}[A-Z]{5}[0-9O]{4}[A-Z])\s+([A-Z0-9]Z[A-Z0-9])\b", r"\1\2", text)
     # Letters O in the state code or PAN digit positions are OCR substitutions.
     match = re.search(r"\b([0-9O]{2})([A-Z]{5})([0-9O]{4})([A-Z][A-Z0-9]Z[A-Z0-9])\b", text)
     if match:
@@ -373,13 +442,20 @@ def model_characters(cell, word, box):
     return "".join(chars)
 
 
-def product_text(image, order):
+def product_text(image, order, photographed=False):
     item = first_item(image, order)
+    if photographed and max(image.size) <= 1200:
+        # Thicken faint rules for detection only. Read from the unfiltered cell.
+        grid = first_item(image.filter(ImageFilter.MinFilter(7)), order)
+        if grid:
+            _, lines, left, right, top, bottom, _ = grid
+            row = image.crop((0, top + 1, image.width, bottom - 6))
+            item = row, lines, left, right
     if not item:
         return ""
     row, _, left, right, *_ = item
     cell = ImageOps.expand(row.crop((left + 1, 0, right, row.height)), 5, 255)
-    factor = max(1, min(1.5, 1200 / max(cell.size)))
+    factor = 1 if photographed else max(1, min(1.5, 1200 / max(cell.size)))
     words = []
     scaled = cell.resize(tuple(round(v * factor) for v in cell.size), Image.Resampling.LANCZOS)
     text = recognize(scaled, words=words)
@@ -469,7 +545,7 @@ def restore_accents(word, patch):
     return "".join(letters)
 
 
-def read_columns(image, anchors):
+def read_columns(image, anchors, photo=None):
     """Read Amazon's two-column header separately from the item table."""
     sold, order = anchors.get("sold"), anchors.get("order")
     width = image.width
@@ -536,7 +612,10 @@ def read_columns(image, anchors):
     issued = re.search(r"(?i)Invoice\s+Date\s*:\s*(\d{2}\.\d{2}\.\d{4})", dates)
     if issued:
         fields["issued"] = issued[1]
-    description = product_text(image, order)
+    if photo is not None:
+        description = product_text(photo, round(order * photo.height / image.height), True)
+    else:
+        description = product_text(image, order)
     if description:
         fields["description"] = description
     return fields

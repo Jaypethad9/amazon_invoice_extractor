@@ -9,12 +9,19 @@
     {% include "preview.html" with invoice=row %}
     <div class="extracted">
       <strong>{% if row.scanned_page %}OCR &middot; Check values{% else %}Extracted details{% endif %}</strong>
-      <dl tabindex="0" aria-label="Invoice details">
-        {% for key, value in row.details %}
-          <dt>{{ key|capfirst }}</dt>
-          <dd>{{ value|default:"—" }}</dd>
+      <div class="detail-sections" tabindex="0" aria-label="Invoice details">
+        {% for title, fields in row.detail_sections %}
+          <details open>
+            <summary>{{ title }}</summary>
+            <dl>
+              {% for key, value in fields %}
+                <dt>{{ key }}</dt>
+                <dd>{{ value|default:"—" }}</dd>
+              {% endfor %}
+            </dl>
+          </details>
         {% endfor %}
-      </dl>
+      </div>
     </div>
   </div>
   <div class="detail-footer">

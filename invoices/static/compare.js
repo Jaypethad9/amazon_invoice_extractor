@@ -50,6 +50,7 @@
   show(0);
   previous.onclick = () => show(index - 1);
   next.onclick = () => show(index + 1);
+  deck.addEventListener('invoice-swipe', event => show(index + event.detail));
   deck.addEventListener('keydown', event => {
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;

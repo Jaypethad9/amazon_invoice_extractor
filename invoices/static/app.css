@@ -887,7 +887,7 @@ dialog form :is(.remove, .danger) {
   font-size: 17px;
 }
 .paper,
-.extracted dl,
+.detail-sections,
 #change-list {
   overflow-y: auto;
   overflow-x: hidden;
@@ -911,6 +911,44 @@ dialog form :is(.remove, .danger) {
   display: grid;
   grid-template-columns: 34% 66%;
   padding: 6px 22px;
+}
+.detail-sections summary {
+  display: list-item;
+  list-style-position: inside;
+  padding: 13px 18px;
+  color: var(--deep);
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+}
+.quick-actions {
+  display: none;
+}
+dialog.screen-preview {
+  width: 100%;
+  max-width: none;
+  height: 100vh;
+  height: 100dvh;
+  max-height: none;
+  padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+  border-radius: 0;
+  margin: 0;
+}
+.screen-preview .original {
+  height: 100%;
+  border: none;
+  border-radius: 0;
+}
+.screen-preview .paper {
+  padding: 0;
+}
+.screen-preview img {
+  max-width: 1600px;
+  margin-inline: auto;
+}
+.screen-preview .pager button:last-child {
+  color: white;
+  background: var(--deep);
+  font-size: 15px;
 }
 .extracted :is(dt, dd) {
   padding: 12px 0;
@@ -2097,5 +2135,123 @@ dialog[data-busy='done'] button[data-state] {
   .review-row dd small {
     display: block;
     font-size: 12px;
+  }
+}
+
+/* Phone shortcuts and invoice review */
+@media (max-width: 850px) {
+  .quick-actions {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 8;
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 0;
+    width: 100%;
+    padding: 4px 4px calc(4px + env(safe-area-inset-bottom));
+    background: white;
+    border-top: 1px solid var(--line);
+    box-shadow: 0 -5px 22px hsl(var(--hue) 45% 18% / .08);
+  }
+  .quick-actions :is(a, button) {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    gap: 4px;
+    border-radius: 12px;
+    font-size: 12px;
+    padding: 6px 0;
+    min-height: 56px;
+    color: var(--deep);
+  }
+  .quick-actions button {
+    background: var(--mint);
+  }
+  .quick-actions .icon {
+    width: 22px;
+    height: 22px;
+  }
+  body:has(.quick-actions) {
+    padding-bottom: calc(76px + env(safe-area-inset-bottom));
+  }
+  html:has(.quick-actions) {
+    scroll-padding-bottom: calc(80px + env(safe-area-inset-bottom));
+  }
+  .editor footer {
+    display: contents;
+  }
+  .editor footer > * {
+    grid-column: 1/-1;
+  }
+  .editor .edit-actions {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    background: white;
+    padding: 10px 0 calc(10px + env(safe-area-inset-bottom));
+    border-top: 1px solid var(--line);
+    align-self: end;
+    justify-content: space-between;
+  }
+  .editor .edit-actions a, .detail-footer a {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    padding-inline: 8px;
+  }
+  .editor :is(input, textarea, button), .save-actions button,
+  .dashboard :is(.bar button, .upload-actions button, .tool-row button) {
+    min-height: 44px;
+    scroll-margin-bottom: 90px;
+  }
+  .editor :is(input, textarea), .dashboard input:not([type=checkbox]) {
+    font-size: 16px;
+  }
+  .invoice-details[open] {
+    max-height: 100dvh;
+    height: 100dvh;
+    width: 100%;
+    max-width: none;
+    border-radius: 0;
+    overflow-y: auto;
+  }
+  .invoice-details > .comparison {
+    grid-template-rows: minmax(180px, 38%) minmax(220px, 1fr);
+    min-height: 400px;
+    height: auto;
+    flex: 1;
+  }
+  .detail-footer {
+    padding-bottom: calc(8px + env(safe-area-inset-bottom));
+  }
+  .detail-sections summary {
+    min-height: 46px;
+  }
+  .pager {
+    flex-shrink: 0;
+  }
+}
+@media (max-width: 520px) {
+  .editor form {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 16px;
+  }
+  .editor .heading {
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  .pager strong {
+    flex: 1;
+  }
+}
+@media (max-width: 850px) and (max-height: 540px) {
+  .edit-layout .original {
+    position: static;
+    height: 70svh;
+    min-height: 190px;
+  }
+  .editor :is(input, textarea) {
+    scroll-margin-top: 12px;
   }
 }

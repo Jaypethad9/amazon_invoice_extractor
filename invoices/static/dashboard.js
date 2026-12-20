@@ -15,8 +15,20 @@ document.querySelector('.scroll').addEventListener('click', (event) => {
 function openInvoice(button) {
   const dialog = document.getElementById(button.getAttribute('aria-controls'));
   dialog.showModal();
-  dialog.querySelector('dl').scrollTop = 0;
-  dialog.onclose = mountPreview(dialog.querySelector('.original'));
+  dialog.scrollTop = dialog.querySelector('.detail-sections').scrollTop = 0;
+  const release = mountPreview(dialog.querySelector('.original'));
+  dialog.onclose = () => {
+    release();
+    dialog.removeEventListener('invoice-swipe', navigate);
+  };
+  function navigate({ detail: direction }) {
+    const visible = [...tables[0].querySelectorAll('tr:not([hidden]) button[aria-controls]')];
+    const adjacent = visible[visible.indexOf(button) + direction];
+    if (!adjacent) return;
+    dialog.close();
+    openInvoice(adjacent);
+  }
+  dialog.addEventListener('invoice-swipe', navigate);
 }
 
 function confirmRemoval(button) {
@@ -73,6 +85,18 @@ document.getElementById('clear').onclick = () => {
   document.getElementById('status').textContent = 'Drop your invoices here';
 };
 fileInput.onchange = updateSelection;
+const camera = document.getElementById('camera');
+const takePhoto = document.getElementById('take-photo');
+takePhoto.onclick = () => camera.click();
+camera.onchange = () => {
+  if (!camera.files.length || form.dataset.busy) return;
+  const batch = new DataTransfer();
+  for (const file of [...fileInput.files, ...camera.files]) batch.items.add(file);
+  fileInput.files = batch.files;
+  camera.value = '';
+  updateSelection();
+  form.scrollIntoView({ block: 'center' });
+};
 form.ondragover = (e) => {
   e.preventDefault();
   form.classList.add('over');
@@ -130,7 +154,9 @@ form.onsubmit = async (event) => {
   meter.max = fileInput.files.length;
   meter.value = 0;
   counter.textContent = 'Waiting for the server';
+  takePhoto.disabled = true;
   await commitAction(form, scan, 'Uploading…', form, readScan);
+  takePhoto.disabled = Boolean(form.dataset.busy);
   if (!form.dataset.busy) progressBox.hidden = true;
 };
 tables.forEach((table) => {

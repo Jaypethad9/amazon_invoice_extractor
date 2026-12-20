@@ -17,6 +17,22 @@ class Workflow(TestCase):
         self.other = Client()
         self.other.force_login(User.objects.create_user("second"))
 
+    def test_mobile_invoice_controls(self):
+        with TemporaryDirectory() as folder, self.settings(MEDIA_ROOT=folder):
+            with (settings.BASE_DIR / "examples/invoice.pdf").open("rb") as source:
+                self.client.post("/", {"files": source})
+            dashboard = self.client.get("/")
+            self.assertContains(dashboard, 'capture="environment"')
+            self.assertContains(dashboard, 'aria-label="Invoice shortcuts"')
+            self.assertContains(dashboard, '<details open>', count=3)
+            invoice = Invoice.objects.get()
+            fields = [label for _, group in invoice.detail_sections for label, _ in group]
+            self.assertEqual(len(set(fields)), 17)
+            editor = self.client.get(f"/invoice/{invoice.pk}/edit/")
+            self.assertContains(editor, 'class="edit-actions"')
+            for page in (dashboard, editor):
+                self.assertContains(page, 'aria-label="Full-screen preview"')
+
     def test_batch(self):
         with TemporaryDirectory() as folder, self.settings(MEDIA_ROOT=folder):
             for path in ["examples/invoice.pdf", "examples/batch.pdf", "examples/batch.pdf"]:

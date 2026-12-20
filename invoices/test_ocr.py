@@ -375,4 +375,20 @@ Grand Total: Rs. 18.00 INR 118.00""",
         from .ocr import registration
 
         self.assertEqual(registration("GSTIN: O1ABCDE1O34F1Z9"), "01ABCDE1034F1Z9")
+        self.assertEqual(registration("GSTIN: 01ABCDE1034F\n1Z9"), "01ABCDE1034F1Z9")
         self.assertEqual(registration("Missing GSTIN"), "")
+
+    def test_phone_photo_edges_ignore_bright_toolbar(self):
+        from PIL import ImageDraw
+        from .ocr import camera_page
+
+        image = Image.new("L", (600, 800), 20)
+        draw = ImageDraw.Draw(image)
+        draw.rectangle((240, 25, 360, 38), fill=240)
+        draw.polygon([(20, 100), (580, 112), (570, 770), (20, 756)], fill=215)
+        page = camera_page(image)
+        self.assertAlmostEqual(page.width, 555, delta=3)
+        self.assertAlmostEqual(page.height, 657, delta=3)
+        self.assertGreater(page.crop((5, 5, 550, 650)).getextrema()[0], 220)
+        self.assertEqual(image.getpixel((0, 0)), 20)
+        self.assertIsNone(camera_page(Image.new("L", (600, 800), 255)))
