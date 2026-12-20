@@ -5,6 +5,8 @@ from tempfile import SpooledTemporaryFile
 from zipfile import ZipFile
 
 from django.contrib import messages
+from django.contrib.auth.decorators import login_not_required
+from django.contrib.auth.views import redirect_to_login
 from django.db import IntegrityError, connection, transaction
 from django.http import FileResponse, Http404, HttpResponse, JsonResponse, StreamingHttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -154,8 +156,13 @@ def scan_events(owner, files):
     yield json.dumps({"result": result}) + "\n"
 
 
+@login_not_required
 @never_cache
 def home(request):
+    if not request.user.is_authenticated:
+        if request.method not in ("GET", "HEAD"):
+            return redirect_to_login("/")
+        return render(request, "landing.html")
     owner = Workspace.for_user(request.user).key
     if request.method == "POST":
         files = request.FILES.getlist("files")

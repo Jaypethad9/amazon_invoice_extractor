@@ -85,7 +85,9 @@ Open [localhost:8000](http://localhost:8000/) and choose **Create account**. A u
 
 ## Try the demo
 
-The [examples](examples/) folder contains fictional invoices. Start in an empty account.
+Select **Try guest demo** on the landing page to inspect 12 fictional invoices, compare fields against the original pages and download an Excel workbook. The read-only demo uses the PDF parser without creating accounts or saving records.
+
+To test uploads, edits and duplicate detection, start in an empty account with the [examples](examples/) PDFs.
 
 1. Upload [invoice.pdf](examples/invoice.pdf) and click **Scan invoices**. Open **View** to check invoice `DEMO-001`.
 2. Edit the billing address and confirm the change.

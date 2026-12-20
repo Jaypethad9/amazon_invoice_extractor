@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Amazon invoices to Excel{% endblock %}
+{% block description %}Extract order details, GST and totals from Amazon invoices. Try Folio with sample PDFs and download an Excel workbook without an account.{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{% static 'demo.css' %}">{% endblock %}
+{% block content %}
+<main class="intro">
+  <section class="showcase">
+    <div>
+      <p class="kicker">Amazon invoice extractor</p>
+      <h1>From invoices to <em>Excel.</em></h1>
+      <p class="lede">Turn PDFs and photos into a spreadsheet. Check GST and totals against the original, catch duplicates and export the columns you need.</p>
+      <div class="calls">
+        <a class="button" href="{% url 'demo' %}">Try guest demo <span aria-hidden="true">→</span></a>
+        <a class="secondary" href="/register/">Create account</a>
+      </div>
+      <p>12 sample invoices · No sign-up required</p>
+    </div>
+    <div class="illustration" aria-label="Sample extraction from a fictional invoice">
+      <div class="slip">
+        <div class="pair"><strong>Juniper Studio</strong><span>DEMO-001</span></div>
+        <p>Tax invoice · 01 Apr 2026</p>
+        <div class="pair">Net amount <b>₹931.36</b></div>
+        <div class="pair">GST <b>₹167.64</b></div>
+        <div class="pair highlight">Total <b>₹1,099.00</b></div>
+      </div>
+      <div class="sheet-preview">
+        <strong>↳ &nbsp; Invoices.xlsx</strong>
+        <div><span>Invoice</span><span>GST</span><span>Total</span>
+          <b>DEMO-001</b><b>167.64</b><b>1,099.00</b>
+          <b>DEMO-002</b><b>36.00</b><b>236.00</b></div>
+      </div>
+    </div>
+  </section>
+  <section class="samples">
+    <div><h2>Sample invoices</h2><p>Download a PDF to test your own scans.</p></div>
+    <a href="{% url 'sample_pdf' 'invoice' %}" target="_blank" rel="noopener"><svg class="icon" aria-hidden="true"><use href="#ic-file"/></svg>Single invoice · PDF ↗</a>
+    <a href="{% url 'sample_pdf' 'all' %}"><svg class="icon" aria-hidden="true"><use href="#ic-copy"/></svg>12 invoices · PDF ↓</a>
+  </section>
+  <p class="notice">This demo uses temporary storage. Download your work before leaving. Accounts and files can disappear when the server sleeps or restarts.</p>
+</main>
+{% endblock %}

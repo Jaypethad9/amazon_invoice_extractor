@@ -278,10 +278,31 @@ class Workflow(TestCase):
                         result.close()
 
 
+class GuestDemoTests(TestCase):
+    def test_demo_reads_samples_without_creating_records(self):
+        with self.assertNumQueries(0):
+            self.assertContains(self.client.get("/demo/"), "Juniper Studio")
+            self.assertContains(self.client.get("/demo/?invoice=12"), "Maple Paper Co")
+            self.assertEqual(self.client.get("/demo/preview/12/")["Content-Type"], "image/png")
+            response = self.client.get("/demo/excel/")
+            sheet = load_workbook(BytesIO(b"".join(response.streaming_content))).active
+            self.assertEqual(sheet.max_row, 13)
+            self.assertEqual(sheet["B13"].value, "DEMO-012")
+            for sample in ("invoice", "batch"):
+                pdf = self.client.get(f"/samples/{sample}/")
+                self.assertTrue(b"".join(pdf.streaming_content).startswith(b"%PDF"))
+
+    def test_demo_only_accepts_bundled_samples(self):
+        for url in ("/samples/private/", "/demo/?invoice=0", "/demo/preview/13/"):
+            self.assertEqual(self.client.get(url).status_code, 404)
+        self.assertEqual(self.client.post("/demo/").status_code, 405)
+
+
 class AccountTests(TestCase):
     def test_private_routes(self):
+        self.assertContains(self.client.get("/"), 'href="/demo/"')
+        self.assertRedirects(self.client.post("/"), "/login/?next=/", fetch_redirect_response=False)
         for url in [
-            "/",
             "/excel/",
             "/pdf/1/",
             "/invoice/1/preview/",

@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Guest demo · Review sample invoices{% endblock %}
+{% block description %}Compare extracted invoice details with the original sample PDFs and download the results in Excel.{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{% static 'demo.css' %}">{% endblock %}
+{% block content %}
+<main class="guest">
+  <div class="demo-head">
+    <div><p class="kicker">Guest demo · {{ filename }}</p>
+      <h1>Review sample invoices</h1>
+      <p>Choose an invoice to check the extracted fields, or export all {{ items|length }} rows.</p>
+    </div>
+    <a class="button" href="{% url 'demo_excel' %}"><svg class="icon" aria-hidden="true"><use href="#ic-export"/></svg>Download Excel</a>
+  </div>
+  <div class="picker">
+    <label for="invoice-choice">Invoice {{ index }} of {{ items|length }}</label>
+    <form method="get">
+      <select name="invoice" id="invoice-choice">
+        {% for item in items %}<option value="{{ forloop.counter }}" {% if forloop.counter == index %}selected{% endif %}>{{ item.number }} · {{ item.seller }}</option>{% endfor %}
+      </select>
+      <button class="secondary">View</button>
+    </form>
+    <a href="{% url 'sample_pdf' 'all' %}">Download PDF ↓</a>
+  </div>
+  <div class="demo-grid">
+    <div class="source-page">
+      <h2>Original invoice</h2>
+      <a href="{% url 'demo_preview' index %}" target="_blank" rel="noopener">
+        <img src="{% url 'demo_preview' index %}" alt="Enlarge original invoice {{ row.data.number }} in a new tab">
+      </a>
+    </div>
+    <div class="data-page">
+      <div class="pair"><h2>{{ row.data.number }}</h2><strong>₹{{ row.data.total }}</strong></div>
+      {% for title, fields in row.detail_sections %}
+      <details open><summary>{{ title }}</summary>
+        <dl>{% for key,value in fields %}<dt>{{ key }}</dt><dd>{{ value|default:"—" }}</dd>{% endfor %}</dl>
+      </details>
+      {% endfor %}
+    </div>
+  </div>
+  <p class="notice">This sample is read-only. <a href="{% url 'register' %}">Create an account</a> to upload, edit and compare invoices. Files and accounts are temporary on this server.</p>
+</main>
+{% endblock %}

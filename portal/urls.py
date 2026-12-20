@@ -1,8 +1,12 @@
 from django.urls import path
 from django.contrib.auth.views import LogoutView
-from invoices import views, accounts, google_login
+from invoices import views, accounts, google_login, demo
 
 urlpatterns = [
+    path("demo/", demo.dashboard, name="demo"),
+    path("demo/preview/<int:index>/", demo.preview, name="demo_preview"),
+    path("demo/excel/", demo.excel, name="demo_excel"),
+    path("samples/<slug:sample>/", demo.sample_pdf, name="sample_pdf"),
     path("google/sign-in/", google_login.sign_in, name="google_sign_in"),
     path("connect-google/", google_login.connect, name="connect_google"),
     path("login/", accounts.SignInView.as_view(), name="login"),
