@@ -351,8 +351,8 @@ async function downloadBatch(action, rows, columns) {
   data.set('action', action);
   data.set('ids', rows.map((row) => row.dataset.id).join(','));
   columns.forEach((key) => data.append('columns', key));
-  const dialog = byId(action + '-options');
   const status = byId(action + '-status');
+  const dialog = status.closest('dialog');
   const controls = [...dialog.querySelectorAll('button,input')].filter((el) => !el.disabled);
   controls.forEach((el) => (el.disabled = true));
   dialog.oncancel = (e) => e.preventDefault();
@@ -364,7 +364,9 @@ async function downloadBatch(action, rows, columns) {
     const link = document.createElement('a');
     link.href = URL.createObjectURL(await response.blob());
     link.download = action === 'excel' ? 'Invoices.xlsx' : 'Invoices.zip';
+    dialog.appendChild(link);
     link.click();
+    link.remove();
     setTimeout(() => URL.revokeObjectURL(link.href), 60000);
     dialog.close();
     status.hidden = true;
