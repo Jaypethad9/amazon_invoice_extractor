@@ -233,15 +233,14 @@ class Workflow(TestCase):
             self.assertEqual(self.client.get(url, {"width": "bad"}).status_code, 404)
 
     def test_navigation(self):
-        from django.utils.timezone import localdate
-
         for debug in (True, False):
             with override_settings(DEBUG=debug):
                 missing = self.client.get("/unknown-address/")
                 self.assertContains(missing, "Return to dashboard", status_code=404)
                 self.assertContains(missing, "mailto:jpethad9@gmail.com", status_code=404)
         home = self.client.get("/")
-        self.assertContains(home, str(localdate().year))
+        self.assertContains(home, '<a href="/">Dashboard</a>', html=True)
+        self.assertContains(home, '<a href="#top">Back to top ↑</a>', html=True)
         self.assertContains(home, 'rel="icon"')
         self.assertNotContains(home, "placeholder=")
         self.assertNotContains(home, "tel:")
