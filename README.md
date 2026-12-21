@@ -6,7 +6,9 @@ Folio turns Amazon India invoice PDFs, screenshots and photos into a searchable 
 
 > **The public site uses temporary storage.** Render can take a moment to wake up after inactivity. A spin-down, restart or deployment clears accounts, sessions, uploads and invoice history. Use the [fictional samples](examples/) and download any exports you want to keep.
 
-![Folio dashboard with invoice totals, seller filters and Excel export](docs/dashboard.png)
+[![Folio dashboard with invoice totals, seller filters and Excel export](docs/dashboard.png)](https://folio-invoices-4z4m.onrender.com/demo/)
+
+Click the dashboard to explore 12 sample invoices and download an Excel workbook without signing in.
 
 ## What's new
 
