@@ -35,6 +35,8 @@ To try uploads, edits and duplicate detection, [create an account](https://folio
 
 ## How it works
 
+[PDF parser](invoices/parser.py) · [Browser OCR](invoices/static/browser-ocr.js) · [Server OCR](invoices/ocr.py) · [Excel export](invoices/exports.py)
+
 ### Upload and extract
 
 Choose files, drag them onto the dashboard or use **Camera** on mobile. Each upload accepts up to **25 files**, **10 MB per file** and **100 pages per PDF or TIFF**. Still images can contain up to 25 megapixels per page. Common formats include PNG, JPEG, WebP, HEIC and TIFF. See the [full format list](docs/guide.md#supported-files).
@@ -109,7 +111,7 @@ Local accounts and invoice records live in `db.sqlite3`. Folio stores original f
 
 ## Deployment
 
-The [live site](https://folio-invoices-4z4m.onrender.com/) runs on Render. The [Render Blueprint](render.yaml) installs deployment dependencies, prepares the OCR model and collects static files. The [startup script](render-start.sh) applies database migrations and launches Django with Gunicorn.
+The [live site](https://folio-invoices-4z4m.onrender.com/) runs on Render. The [Render Blueprint](render.yaml) installs deployment dependencies, prepares the OCR model and collects static files. The [startup script](render-start.sh) opens the Gunicorn listener first. The [Django worker](portal/render_wsgi.py) applies migrations before it serves requests.
 
 For long-term use, configure persistent storage for both the database and uploaded files. The [deployment guide](docs/guide.md#deployment) covers Render and self-hosted Linux.
 
