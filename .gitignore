@@ -29,8 +29,7 @@ htmlcov/
 /Scaned_pdfs/
 /all_format_pdf/
 /output/
-/duplicate/*
-!/duplicate/.gitkeep
+/duplicate/
 
 # Editor and OS files
 .vscode/
