@@ -2,8 +2,6 @@ from decimal import Decimal
 from io import BytesIO
 
 from django.utils.timezone import localtime
-from openpyxl import Workbook
-from openpyxl.styles import Font, PatternFill
 
 from .models import FIELD_LABELS
 
@@ -34,6 +32,9 @@ WIDE_COLUMNS = {"seller", "billing", "description", "file"}
 
 
 def invoice_workbook(records, columns=COLUMNS):
+    from openpyxl import Workbook
+    from openpyxl.styles import Font, PatternFill
+
     book = Workbook()
     sheet = book.active
     sheet.title = "Invoices"
