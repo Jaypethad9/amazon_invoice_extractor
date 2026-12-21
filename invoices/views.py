@@ -137,8 +137,8 @@ def reset_scans(request):
     return redirect("/")
 
 
-def scan_events(owner, files):
-    steps = scan_steps(owner, files)
+def scan_events(owner, files, **options):
+    steps = scan_steps(owner, files, **options)
     while True:
         try:
             event = next(steps)
@@ -149,6 +149,8 @@ def scan_events(owner, files):
             event = {"pages": event[0], "count": event[1]}
         yield json.dumps(event) + "\n"
     result = {"message": f"Invoices added: {added}. Duplicates skipped: {skipped}."}
+    if options:
+        result.update(added=added, skipped=skipped)
     if added or skipped:
         result["title"] = "Review needed" if errors else "Scan complete"
     if errors:
@@ -167,8 +169,18 @@ def home(request):
     if request.method == "POST":
         files = request.FILES.getlist("files")
         if request.headers.get("Accept") == "application/x-ndjson":
+            options = {}
+            if request.POST.get("browser_ocr") in ("detect", "complete"):
+                try:
+                    pages = json.loads(request.POST.get("ocr_pages", "{}"))
+                except (ValueError, RecursionError):
+                    pages = {}
+                options = dict(
+                    defer_ocr=request.POST["browser_ocr"] == "detect",
+                    browser_pages=pages if isinstance(pages, dict) else {},
+                )
             return StreamingHttpResponse(
-                scan_events(owner, files),
+                scan_events(owner, files, **options),
                 content_type="application/x-ndjson",
                 headers={"X-Accel-Buffering": "no"},
             )

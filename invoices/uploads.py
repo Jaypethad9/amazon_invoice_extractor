@@ -7,7 +7,7 @@ from django.db import transaction
 
 from .models import Invoice, Upload
 from .ocr import FORMATS, RecognitionError
-from .parser import extract, extraction_steps, finish
+from .parser import BrowserPages, extract, extraction_steps, finish
 
 MAX_FILE_BYTES = 10 * 1024 * 1024
 
@@ -22,7 +22,7 @@ def scan_source(owner, file):
     return finish(source_steps(owner, file, False))
 
 
-def source_steps(owner, file, stream):
+def source_steps(owner, file, stream, **options):
     """Reuse original invoice rows without storing a second copy of extracted data."""
     suffix = Path(file.name).suffix.lower()
     digest = ""
@@ -47,7 +47,7 @@ def source_steps(owner, file, stream):
         return None
 
     if stream:
-        rows = yield from extraction_steps(file, lookup)
+        rows = yield from extraction_steps(file, lookup, **options)
     else:
         rows = extract(file, lookup=lookup)
     return rows, digest
@@ -57,11 +57,11 @@ def save_upload(owner, file):
     return finish(upload_steps(owner, file, False))
 
 
-def upload_steps(owner, file, stream):
+def upload_steps(owner, file, stream, **options):
     suffix = Path(file.name).suffix.lower()
     if file.size > MAX_FILE_BYTES or suffix not in {".pdf", *FORMATS}:
         raise ValueError
-    rows, digest = yield from source_steps(owner, file, stream)
+    rows, digest = yield from source_steps(owner, file, stream, **options)
     file.seek(0)
     with transaction.atomic():
         upload = Upload.objects.create(owner=owner, name=file.name)
@@ -85,16 +85,22 @@ def scan_files(owner, files):
     return finish(scan_steps(owner, files, stream=False))
 
 
-def scan_steps(owner, files, stream=True):
+def scan_steps(owner, files, stream=True, *, defer_ocr=False, browser_pages=None):
     """Commit each upload independently so one bad file cannot undo a batch."""
     errors = [] if files else ["Choose at least one PDF or image to scan."]
     added = skipped = 0
     for index, file in enumerate(files):
         yield {"finished": index, "name": file.name}
         try:
-            new, duplicates = yield from upload_steps(owner, file, stream)
+            options = {}
+            if defer_ocr or browser_pages:
+                options = dict(defer_ocr=defer_ocr, browser_pages=(browser_pages or {}).get(str(index)))
+            new, duplicates = yield from upload_steps(owner, file, stream, **options)
             added += new
             skipped += duplicates
+        except BrowserPages as pending:
+            yield {"deferred": index, "ocrPages": pending.args[0]}
+            continue
         except RecognitionError as error:
             errors.append(f"{file.name}: {error}")
         except OSError:

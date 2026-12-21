@@ -113,7 +113,53 @@ const progressBox = form.querySelector('.scan-progress');
 const meter = progressBox.querySelector('progress');
 const counter = progressBox.querySelector('span');
 
-async function readScan(response, status) {
+function localProgress(label, stage, fraction) {
+  scan.querySelector('.action-label').textContent = 'Scanning…';
+  form.querySelector('.outcome').textContent = label;
+  counter.textContent = stage;
+  if (Number.isFinite(fraction)) {
+    meter.max = 1;
+    meter.value = fraction;
+    counter.textContent += ' · ' + Math.round(fraction * 100) + '%';
+  } else meter.removeAttribute('value');
+}
+
+async function prepareUpload(data, status, pending) {
+  if (typeof browserOCR !== 'undefined') await browserOCR.prepare(data, localProgress, pending);
+  status.textContent = 'Uploading…';
+  counter.textContent = 'Waiting for the server';
+  meter.max = data.getAll('files').length;
+  meter.value = 0;
+}
+
+async function readScan(response, status, data) {
+  const pending = [];
+  const first = await scanStream(response, status, pending);
+  if (!pending.length) return first;
+
+  // Only resubmit deferred PDFs. The server already committed all other files.
+  const files = data.getAll('files');
+  const retry = new FormData();
+  retry.set('csrfmiddlewaretoken', data.get('csrfmiddlewaretoken'));
+  for (const event of pending) retry.append('files', files[event.deferred]);
+  await prepareUpload(retry, status, pending);
+  const next = await fetch(form.action, {
+    method: 'POST', body: retry, headers: {Accept: 'application/x-ndjson'},
+  });
+  if (!next.ok || !next.headers.get('content-type')?.includes('application/x-ndjson'))
+    throw new Error('Scan interrupted. Check file history before retrying.');
+  const second = await scanStream(next, status, []);
+  const added = first.added + second.added;
+  const skipped = first.skipped + second.skipped;
+  const error = [first.error, second.error].filter(Boolean).join(' ');
+  return {
+    title: added || skipped ? (error ? 'Review needed' : 'Scan complete') : '',
+    message: 'Invoices added: ' + added + '. Duplicates skipped: ' + skipped + '.',
+    error,
+  };
+}
+
+async function scanStream(response, status, pending) {
   scan.querySelector('.action-label').textContent = 'Scanning…';
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
@@ -129,12 +175,17 @@ async function readScan(response, status) {
     for (const line of lines) {
       const event = JSON.parse(line);
       if (event.result) return event.result;
+      if (event.ocrPages) {
+        pending.push(event);
+        continue;
+      }
       if (event.name) name = event.name;
       if (event.finished !== undefined) finished = event.finished;
       const fraction = event.count ? event.pages / event.count : 0;
       // The last page can finish before the database transaction commits.
-      if (fraction < 1) meter.value = finished + fraction;
-      counter.textContent = finished + ' of ' + meter.max + ' files processed';
+      const completed = finished - pending.length;
+      if (fraction < 1) meter.value = completed + fraction;
+      counter.textContent = completed + ' of ' + meter.max + ' files processed';
       if (event.count) {
         counter.textContent += ' · ' + event.pages + ' of ' + event.count + ' pages processed';
       }
@@ -155,7 +206,7 @@ form.onsubmit = async (event) => {
   meter.value = 0;
   counter.textContent = 'Waiting for the server';
   takePhoto.disabled = true;
-  await commitAction(form, scan, 'Uploading…', form, readScan);
+  await commitAction(form, scan, 'Preparing…', form, readScan, prepareUpload);
   takePhoto.disabled = Boolean(form.dataset.busy);
   if (!form.dataset.busy) progressBox.hidden = true;
 };

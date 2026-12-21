@@ -17,6 +17,7 @@ from .ocr import (
     check_zero_tax_total,
     document_area,
     normalize,
+    registration,
     image_pages,
     MAX_PAGES,
     read_columns,
@@ -105,14 +106,21 @@ def extract(file, lookup=None):
     return finish(extraction_steps(file, lookup))
 
 
-def extraction_steps(file, lookup=None):
+class BrowserPages(Exception):
+    """Defer a PDF until the browser has attempted its image-only pages."""
+
+
+def extraction_steps(file, lookup=None, *, defer_ocr=False, browser_pages=None):
     suffix = Path(getattr(file, "name", "")).suffix.lower()
     content = file.read()
     with pdf_lock:
         if suffix in FORMATS:
             if lookup and (cached := lookup(content)):
                 return cached
-            return [read_scan(image, page) for image, page, _ in image_pages(content, suffix)]
+            return [
+                browser_row(browser_pages, page) or read_scan(image, page)
+                for image, page, _ in image_pages(content, suffix)
+            ]
         try:
             doc = fitz.open(stream=content, filetype="pdf")
         except fitz.mupdf.FzErrorBase as exc:
@@ -123,6 +131,7 @@ def extraction_steps(file, lookup=None):
             if not doc.is_pdf or doc.needs_pass or count > MAX_PAGES:
                 raise ValueError("Unsupported PDF")
         rows = []
+        pending = []
         for index in range(count):
             # Never hold the PyMuPDF lock while waiting for a network write.
             yield index, count
@@ -136,7 +145,7 @@ def extraction_steps(file, lookup=None):
                 if invoice is not None:
                     rows.append(invoice)
                     continue
-                if rows and is_invoice_footer(page, text):
+                if (rows or pending) and is_invoice_footer(page, text):
                     continue
                 # Text-only packing slips are common in multi-invoice PDFs.
                 if (
@@ -150,6 +159,13 @@ def extraction_steps(file, lookup=None):
                     if cached:
                         return cached
                     lookup = None
+                if defer_ocr:
+                    pending.append(index + 1)
+                    continue
+                candidate = browser_row(browser_pages, index + 1)
+                if candidate:
+                    rows.append(candidate)
+                    continue
                 scale = min(220 / 72, OCR_EDGE / max(page.rect.width, page.rect.height, 1))
                 pix = page.get_pixmap(matrix=fitz.Matrix(scale, scale), colorspace=fitz.csGRAY)
                 image = Image.frombytes("L", (pix.width, pix.height), pix.samples)
@@ -159,10 +175,48 @@ def extraction_steps(file, lookup=None):
     finally:
         with pdf_lock:
             doc.close()
+    if pending:
+        raise BrowserPages(pending)
     if not rows:
         raise ValueError("No invoices found")
     yield count, count
     return rows
+
+
+def browser_row(pages, page):
+    """Accept OCR text only after the same invoice and tax checks as server OCR."""
+    if not isinstance(pages, dict):
+        return None
+    raw = pages.get(str(page))
+    if not isinstance(raw, str) or not 0 < len(raw) <= 12000:
+        return None
+    if any(ord(c) < 32 and c not in "\n\r\t" for c in raw):
+        return None
+    try:
+        text = normalize(raw)
+        row = parse_invoice_page(text)
+        if not row or not all(row[k] for k in ("issued", "date", "order", "billing", "seller")):
+            return None
+        if not re.fullmatch(r"\d{3}-\d{7}-\d{7}", row["order"]):
+            return None
+        if len(row["number"]) > 64 or len(row["seller"]) > 200:
+            return None
+        seller, _, billing = re.split(r"(?i)(billing\s+address)", text, maxsplit=1)
+        row["gst"] = registration(seller)
+        billing = re.split(r"(?i)shipping\s+address|order\s+number", billing)[0]
+        row["buyer"] = registration(billing)
+        if not row["gst"] or ("GST" in billing.upper() and not row["buyer"]):
+            return None
+        product = re.search(r"(?m)^First product: (.{3,500})$", raw)
+        if product:
+            row["description"] = product[1]
+        if not row["description"] and "HSN" in raw.upper():
+            return None
+        if row["gst"] == row["buyer"] or Decimal(row["total"]) <= 0:
+            return None
+        return validate_scan(row, raw, page)
+    except (ValueError, ArithmeticError, OverflowError):
+        return None
 
 
 def read_scan(image, page, allow_insert=False):
@@ -197,6 +251,14 @@ def parse_scan(image, page, allow_insert, photo=None):
         if allow_insert and re.search(r"packing slip|delivery note", text, re.I):
             return None
         raise ValueError("No readable invoice")
+    validate_scan(row, raw, page)
+    row.update(read_columns(image, anchors, photo))
+    if row["gst"] and row["gst"] == row["buyer"]:
+        row["gst"] = ""
+    return row
+
+
+def validate_scan(row, raw, page):
     check_zero_tax_total(row, raw)
     if not row["rates"] and Decimal(row["tax"]) == 0:
         # The currency symbol can obscure a zero amount beside a legible rate.
@@ -208,9 +270,6 @@ def parse_scan(image, page, allow_insert, photo=None):
     tax = Decimal(row["tax"])
     if net < 0 or tax > net * min(rate, Decimal(100)) / 100 + Decimal("0.10"):
         raise ValueError("Tax exceeds the printed rates")
-    row.update(read_columns(image, anchors, photo))
-    if row["gst"] and row["gst"] == row["buyer"]:
-        row["gst"] = ""
     row["_ocr_page"] = page
     return row
 

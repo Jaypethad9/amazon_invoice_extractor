@@ -121,7 +121,7 @@ function trackAction(button, primaryIcon) {
   button.dataset.state = 'idle';
 }
 
-async function commitAction(form, button, pending, surface, stream = null) {
+async function commitAction(form, button, pending, surface, stream = null, prepare = null) {
   if (surface.dataset.busy) return;
   const before = button.querySelector('.action-label').textContent;
   const initial = button.dataset.state;
@@ -139,6 +139,7 @@ async function commitAction(form, button, pending, surface, stream = null) {
   if (surface.open) surface.oncancel = (e) => e.preventDefault();
   const started = performance.now();
   try {
+    if (prepare) await prepare(data, status);
     const response = await fetch(form.action, {
       method: 'POST',
       body: data,
@@ -154,7 +155,7 @@ async function commitAction(form, button, pending, surface, stream = null) {
           : 'Could not confirm the change. Check the dashboard before retrying.',
       );
     }
-    const result = stream ? await stream(response, status) : await response.json();
+    const result = stream ? await stream(response, status, data) : await response.json();
     if (!response.ok || !result.title)
       throw new Error(result.error || 'Check your entries and try again.');
     // A fast response should not flash a loading icon for a single frame.
