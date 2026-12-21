@@ -1,5 +1,6 @@
 import json
 import re
+from time import perf_counter
 from decimal import Decimal, InvalidOperation
 from tempfile import SpooledTemporaryFile
 from zipfile import ZipFile
@@ -138,6 +139,7 @@ def reset_scans(request):
 
 
 def scan_events(owner, files, **options):
+    started = perf_counter()
     steps = scan_steps(owner, files, **options)
     while True:
         try:
@@ -150,7 +152,7 @@ def scan_events(owner, files, **options):
         yield json.dumps(event) + "\n"
     result = {"message": f"Invoices added: {added}. Duplicates skipped: {skipped}."}
     if options:
-        result.update(added=added, skipped=skipped)
+        result.update(added=added, skipped=skipped, processingMs=round((perf_counter() - started) * 1000))
     if added or skipped:
         result["title"] = "Review needed" if errors else "Scan complete"
     if errors:

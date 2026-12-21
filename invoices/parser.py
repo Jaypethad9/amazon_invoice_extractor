@@ -18,6 +18,7 @@ from .ocr import (
     document_area,
     normalize,
     registration,
+    product_text,
     image_pages,
     MAX_PAGES,
     read_columns,
@@ -118,7 +119,7 @@ def extraction_steps(file, lookup=None, *, defer_ocr=False, browser_pages=None):
             if lookup and (cached := lookup(content)):
                 return cached
             return [
-                browser_row(browser_pages, page) or read_scan(image, page)
+                browser_row(browser_pages, page, image) or read_scan(image, page)
                 for image, page, _ in image_pages(content, suffix)
             ]
         try:
@@ -169,7 +170,9 @@ def extraction_steps(file, lookup=None, *, defer_ocr=False, browser_pages=None):
                 scale = min(220 / 72, OCR_EDGE / max(page.rect.width, page.rect.height, 1))
                 pix = page.get_pixmap(matrix=fitz.Matrix(scale, scale), colorspace=fitz.csGRAY)
                 image = Image.frombytes("L", (pix.width, pix.height), pix.samples)
-                row = read_scan(image, page.number + 1, allow_insert=True)
+                row = browser_row(browser_pages, index + 1, image) or read_scan(
+                    image, page.number + 1, allow_insert=True
+                )
                 if row:
                     rows.append(row)
     finally:
@@ -183,38 +186,59 @@ def extraction_steps(file, lookup=None, *, defer_ocr=False, browser_pages=None):
     return rows
 
 
-def browser_row(pages, page):
+def browser_row(pages, page, image=None):
     """Accept OCR text only after the same invoice and tax checks as server OCR."""
     if not isinstance(pages, dict):
         return None
     raw = pages.get(str(page))
+    anchors = {}
+    if isinstance(raw, dict):
+        positions = raw.get("positions")
+        if image is not None and isinstance(positions, dict):
+            for key in ("sold", "shipping", "order"):
+                value = positions.get(key)
+                if type(value) in (int, float) and 0 < value < 1:
+                    anchors[key] = round(value * image.height)
+        raw = raw.get("text")
     if not isinstance(raw, str) or not 0 < len(raw) <= 12000:
         return None
     if any(ord(c) < 32 and c not in "\n\r\t" for c in raw):
         return None
     try:
-        text = normalize(raw)
-        row = parse_invoice_page(text)
-        if not row or not all(row[k] for k in ("issued", "date", "order", "billing", "seller")):
+        try:
+            row = parse_invoice_page(normalize(raw))
+        except ValueError:
+            if "order" not in anchors:
+                return None
+            # Keep the browser header and retry just the monetary cells.
+            row = parse_invoice_page(read_grid(image, anchors, raw))
+        if not row or not row["date"]:
             return None
         if not re.fullmatch(r"\d{3}-\d{7}-\d{7}", row["order"]):
             return None
         if len(row["number"]) > 64 or len(row["seller"]) > 200:
             return None
-        seller, _, billing = re.split(r"(?i)(billing\s+address)", text, maxsplit=1)
+        validate_scan(row, raw, page)
+        seller, _, billing = re.split(r"(?i)(billing\s+address)", raw, maxsplit=1)
         row["gst"] = registration(seller)
         billing = re.split(r"(?i)shipping\s+address|order\s+number", billing)[0]
         row["buyer"] = registration(billing)
-        if not row["gst"] or ("GST" in billing.upper() and not row["buyer"]):
-            return None
         product = re.search(r"(?m)^First product: (.{3,500})$", raw)
         if product:
             row["description"] = product[1]
-        if not row["description"] and "HSN" in raw.upper():
+        def missing_header():
+            return (not all(row[k] for k in ("issued", "billing", "seller", "gst"))
+                    or ("GST" in billing.upper() and not row["buyer"]))
+
+        if missing_header() and "sold" in anchors and "order" in anchors:
+            row.update(read_columns(image, anchors))
+        elif not row["description"] and "HSN" in raw.upper() and "order" in anchors:
+            row["description"] = product_text(image, anchors["order"])
+        if missing_header() or (not row["description"] and "HSN" in raw.upper()):
             return None
         if row["gst"] == row["buyer"] or Decimal(row["total"]) <= 0:
             return None
-        return validate_scan(row, raw, page)
+        return row
     except (ValueError, ArithmeticError, OverflowError):
         return None
 

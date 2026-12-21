@@ -66,6 +66,7 @@ function updateSelection() {
     count <= 25 &&
     selected.every((f) => f.size <= 10 * 1024 ** 2 && extensions.some(ext => f.name.toLowerCase().endsWith(ext)));
   const status = document.getElementById('status');
+  if (valid && typeof browserOCR !== 'undefined') browserOCR.warmup(selected);
   if (!valid) status.textContent = 'Choose up to 25 files under 10 MB each';
   else status.textContent = count === 1 ? selected[0].name : count + ' files selected';
   buttonState(
@@ -125,13 +126,19 @@ function localProgress(label, stage, fraction) {
 }
 
 async function prepareUpload(data, status, pending) {
+  const started = performance.now();
   if (typeof browserOCR !== 'undefined') await browserOCR.prepare(data, localProgress, pending);
+  if (data.has('browser_ocr')) {
+    console.info('Folio · browser preparation (ms)', Math.round(performance.now() - started));
+  }
+  uploadStarted = performance.now();
   status.textContent = 'Uploading…';
   counter.textContent = 'Waiting for the server';
   meter.max = data.getAll('files').length;
   meter.value = 0;
 }
 
+let uploadStarted;
 async function readScan(response, status, data) {
   const pending = [];
   const first = await scanStream(response, status, pending);
@@ -174,7 +181,16 @@ async function scanStream(response, status, pending) {
     buffer = lines.pop();
     for (const line of lines) {
       const event = JSON.parse(line);
-      if (event.result) return event.result;
+      if (event.result) {
+        const server = event.result.processingMs;
+        if (Number.isFinite(server)) {
+          console.info('Folio · scan timing (ms)', {
+            server,
+            transferAndWait: Math.max(0, Math.round(performance.now() - uploadStarted) - server),
+          });
+        }
+        return event.result;
+      }
       if (event.ocrPages) {
         pending.push(event);
         continue;

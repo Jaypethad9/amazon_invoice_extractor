@@ -2,7 +2,7 @@
 const browserOCR = (() => {
   const cdn = 'https://cdn.jsdelivr.net/npm/';
   const pdfBase = cdn + 'pdfjs-dist@4.10.38/build/';
-  let worker, loading, report, idle;
+  let worker, loading, report, idle, failedUntil = 0;
   const supported = window.Worker && window.WebAssembly && window.createImageBitmap;
 
   function release() {
@@ -20,12 +20,64 @@ const browserOCR = (() => {
       logger: event => report?.(event),
       errorHandler: () => {},
     });
-    await instance.setParameters({tessedit_pageseg_mode: '3', user_defined_dpi: '220'});
+    await instance.setParameters({tessedit_pageseg_mode: '6', user_defined_dpi: '220'});
     return instance;
   }
 
+  function ready() {
+    if (loading) return loading;
+    if (Date.now() < failedUntil) return Promise.reject(new Error('OCR unavailable'));
+    const current = engine();
+    loading = current;
+    current.then(instance => {
+      if (current !== loading) instance.terminate();
+      else worker = instance;
+    }, () => {
+      if (current === loading) {
+        loading = null;
+        failedUntil = Date.now() + 30000;
+      }
+    });
+    return current;
+  }
+
+  function warmup(files) {
+    if (!supported || !files.some(file => !/\.pdf$/i.test(file.name))) return;
+    clearTimeout(idle);
+    ready().catch(() => {});
+    idle = setTimeout(release, 90000);
+  }
+
+  // Erase long grid rules so digits and tax labels don't merge into cell borders.
+  function clearRules(canvas) {
+    const ctx = canvas.getContext('2d');
+    const {width, height} = canvas;
+    const pixels = ctx.getImageData(0, 0, width, height);
+    const data = pixels.data;
+    const minimum = Math.max(60, Math.round(width * .075));
+    function strip(count, length, step, stride) {
+      for (let i = 0; i < count; i++) {
+        let run = 0;
+        for (let j = 0, pos = i * stride; j <= length; j++, pos += step) {
+          if (j < length && data[pos + 1] < 174) {
+            run++;
+            continue;
+          }
+          if (run >= minimum) {
+            for (let p = pos - step; run > 0; run--, p -= step)
+              data[p] = data[p + 1] = data[p + 2] = 255;
+          }
+          run = 0;
+        }
+      }
+    }
+    strip(height, width, 4, width * 4);
+    strip(width, height, width * 4, 4);
+    ctx.putImageData(pixels, 0, 0);
+  }
+
   // Reassemble the two address columns before parsing the full-width tax table.
-  function layout({text, tsv}, width) {
+  function layout({text, tsv}, width, height) {
     if (!tsv) return text;
     const words = [];
     for (const line of tsv.split('\n')) {
@@ -35,7 +87,7 @@ const browserOCR = (() => {
       words.push({x: x+w/2, y: y+h/2, h, value: cells[11].trim()});
     }
     words.sort((a,b) => a.y-b.y);
-    const order = words.find(w => w.x < width/2 && /^or?i?der$/i.test(w.value));
+    const order = words.find(w => w.x < width/2 && /^ori?der\b/i.test(w.value));
     if (!order) return text;
     function lines(group) {
       const rows = [];
@@ -63,7 +115,16 @@ const browserOCR = (() => {
         .replace(/^[\s1|]+/, '').split('|')[0].trim();
       if (product) result += '\nFirst product: ' + product.replace(/\s+/g, ' ');
     }
-    return result.replace(/^\s*[|]+\s*/gm,'').replace(/\s*\|\s*(?=\d+[.,]\d{2}\b)/g,' ');
+    const positions = {order: order.y / height};
+    for (const word of top) {
+      const key = word.value.toLowerCase().replace(/:$/, '');
+      if (key === 'sold' || key === 'shipping') positions[key] ??= word.y / height;
+    }
+    return {
+      text: result.replace(/^[ \t|]+/gm,'').replace(/\bOrider\b/gi,'Order')
+        .replace(/[ \t]*\|[ \t]*(?=\d+[.,]\d{2}\b)/g,' '),
+      positions,
+    };
   }
 
   async function recognize(canvas, label, progress) {
@@ -73,17 +134,18 @@ const browserOCR = (() => {
     let timer;
     try {
       const work = async () => {
-        const current = loading ??= engine();
+        const current = ready();
+        clearRules(canvas);
         const instance = await current;
-        if (current !== loading) { instance.terminate(); throw new Error('Expired worker'); }
-        worker = instance;
-        const result = await worker.recognize(canvas, {}, {text:true, tsv:true});
-        return layout(result.data, canvas.width);
+        if (current !== loading) throw new Error('Expired worker');
+        const result = await instance.recognize(canvas, {}, {text:true, tsv:true});
+        return layout(result.data, canvas.width, canvas.height);
       };
       return await Promise.race([work(), new Promise((_, reject) => {
-        timer = setTimeout(() => reject(new Error('OCR timed out')), 60000);
+        timer = setTimeout(() => reject(new Error('OCR timed out')), 20000);
       })]);
     } catch (error) {
+      if (!worker) failedUntil = Date.now() + 30000;
       release();
       throw error;
     } finally {
@@ -99,7 +161,8 @@ const browserOCR = (() => {
     const canvas = document.createElement('canvas');
     try {
       if (bitmap.width * bitmap.height > 25000000) return;
-      const scale = Math.min(2, 2200 / Math.max(bitmap.width,bitmap.height));
+      const edge = Math.max(bitmap.width,bitmap.height);
+      const scale = edge > 1900 ? 1900 / edge : Math.min(2, Math.max(1, 1550 / edge));
       canvas.width = Math.round(bitmap.width * scale);
       canvas.height = Math.round(bitmap.height * scale);
       const ctx = canvas.getContext('2d');
@@ -147,9 +210,10 @@ const browserOCR = (() => {
     let remaining = 400000;
     for (const [index,file] of files.entries()) {
       if (file.size > 10485760 || remaining < 12000) continue;
-      const save = (number, text) => {
+      const save = (number, result) => {
+        const text = result?.text ?? result;
         if (!text || text.length > 12000 || text.length > remaining) return;
-        (results[index] ??= {})[number] = text;
+        (results[index] ??= {})[number] = result;
         remaining -= text.length;
       };
       try {
@@ -163,5 +227,5 @@ const browserOCR = (() => {
     data.set('browser_ocr', pending ? 'complete' : 'detect');
     data.set('ocr_pages', JSON.stringify(results));
   }
-  return {prepare};
+  return {prepare, warmup};
 })();
