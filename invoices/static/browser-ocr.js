@@ -41,11 +41,30 @@ const browserOCR = (() => {
     return current;
   }
 
+  let selection, queue = Promise.resolve();
+  const jobs = new WeakMap();
+
   function warmup(files) {
+    selection = files;
     if (!supported || !files.some(file => !/\.pdf$/i.test(file.name))) return;
     clearTimeout(idle);
     ready().catch(() => {});
     idle = setTimeout(release, 90000);
+    for (const file of files) {
+      if (/\.pdf$/i.test(file.name) || file.size > 10485760) continue;
+      // Serialize work on the shared worker. Discard queued files after a new selection.
+      const job = {progress: () => {}};
+      job.result = queue.then(async () => {
+        if (selection !== files) return null;
+        try {
+          return await image(file, (...args) => job.progress(...args));
+        } catch {
+          return null;
+        }
+      });
+      queue = job.result.then(() => undefined);
+      jobs.set(file, job);
+    }
   }
 
   // Erase long grid rules so digits and tax labels don't merge into cell borders.
@@ -205,6 +224,7 @@ const browserOCR = (() => {
 
   async function prepare(data, progress, pending = null) {
     if (!supported) return;
+    if (pending) await queue;
     const files = data.getAll('files');
     const results = {};
     let remaining = 400000;
@@ -218,7 +238,19 @@ const browserOCR = (() => {
       };
       try {
         if (pending) await pdf(file,pending[index].ocrPages,save,progress);
-        else if (!/\.pdf$/i.test(file.name)) save(1,await image(file,progress));
+        else if (!/\.pdf$/i.test(file.name)) {
+          const job = jobs.get(file);
+          if (job) {
+            progress(file.name, 'Reading image');
+            job.progress = progress;
+            const result = await job.result;
+            if (result) save(1, result);
+            else progress(file.name, 'Using server fallback');
+          } else {
+            await queue;
+            save(1, await image(file, progress));
+          }
+        }
       } catch {
         // Missing pages use the existing server OCR path.
         progress(file.name,'Using server fallback');

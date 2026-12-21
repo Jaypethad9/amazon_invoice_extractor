@@ -66,7 +66,7 @@ function updateSelection() {
     count <= 25 &&
     selected.every((f) => f.size <= 10 * 1024 ** 2 && extensions.some(ext => f.name.toLowerCase().endsWith(ext)));
   const status = document.getElementById('status');
-  if (valid && typeof browserOCR !== 'undefined') browserOCR.warmup(selected);
+  if (typeof browserOCR !== 'undefined') browserOCR.warmup(valid ? selected : []);
   if (!valid) status.textContent = 'Choose up to 25 files under 10 MB each';
   else status.textContent = count === 1 ? selected[0].name : count + ' files selected';
   buttonState(
@@ -78,6 +78,7 @@ function updateSelection() {
   document.getElementById('clear').hidden = !count;
 }
 document.getElementById('clear').onclick = () => {
+  if (typeof browserOCR !== 'undefined') browserOCR.warmup([]);
   fileInput.value = '';
   form.querySelector('.outcome').hidden = true;
   form.querySelector('.scan-progress').hidden = true;

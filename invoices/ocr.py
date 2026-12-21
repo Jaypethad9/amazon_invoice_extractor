@@ -40,7 +40,7 @@ class RecognitionError(ValueError):
     pass
 
 
-def image_pages(content, extension, requested=None):
+def image_pages(content, extension, requested=None, *, validate_only=False):
     """Decode one frame at a time. Only TIFF treats frames as document pages."""
     fmt = FORMATS[extension]
     if fmt == "HEIF":
@@ -66,6 +66,11 @@ def image_pages(content, extension, requested=None):
                     raise RecognitionError("Use images up to 25 megapixels per page.")
                 if fmt == "JPEG":
                     source.draft("RGB", (OCR_EDGE, OCR_EDGE))
+                if validate_only:
+                    # Decode even when browser text is complete to reject corrupt files.
+                    source.load()
+                    yield None, page, count
+                    continue
                 image = source.copy() if count > 1 else source
                 image.thumbnail((OCR_EDGE, OCR_EDGE))
                 image = ImageOps.exif_transpose(image)
@@ -545,7 +550,7 @@ def restore_accents(word, patch):
     return "".join(letters)
 
 
-def read_columns(image, anchors, photo=None):
+def read_columns(image, anchors, photo=None, *, known=None):
     """Read Amazon's two-column header separately from the item table."""
     sold, order = anchors.get("sold"), anchors.get("order")
     width = image.width
@@ -562,62 +567,67 @@ def read_columns(image, anchors, photo=None):
         )
 
     fields = {}
-    seller = region((0, top, mid, order), 1.5)
-    name = re.search(r"(?i)si?old\s+by\s*:\s*([^\n]+)", seller)
-    if name:
-        fields["seller"] = name[1].strip()
-    gst = registration(seller)
-    for scale in (1, 1.25):
+    known = known or {}
+    if not (known.get("seller") and known.get("gst")):
+        seller = region((0, top, mid, order), 1.5)
+        name = re.search(r"(?i)si?old\s+by\s*:\s*([^\n]+)", seller)
+        if name:
+            fields["seller"] = name[1].strip()
+        gst = registration(seller)
+        for scale in (1, 1.25):
+            if gst:
+                break
+            gst = registration(region((0, top, mid, order), scale))
         if gst:
-            break
-        gst = registration(region((0, top, mid, order), scale))
-    if gst:
-        fields["gst"] = gst
+            fields["gst"] = gst
 
-    shipping = anchors.get("shipping", order)
-    end = shipping if sold + width * 0.05 < shipping < order else order
-    box = (mid, top, width, end - round(width * 0.01))
-    words = []
-    billing = region(box, 2, words)
-    buyer = GSTIN.search(billing)
-    if width < 620:
-        crop = image.crop(box).convert("L")
-        sharp = crop.resize((2 * crop.width, 2 * crop.height), Image.Resampling.LANCZOS)
-        clean = recognize(sharp.point(lambda v: 255 if v > 160 else 0))
-        if "GST Registration" in clean and "Billing Address" in clean:
-            billing = clean
-    address = re.search(
-        r"(?is)billing\s+address\s*:\s*(.+?)(?=\bGST\b|State/UT|Shipping Address)", billing
-    )
-    if address:
-        value = " ".join(address[1].split())
-        if max(width - mid, box[3] - top) <= 725:
-            for word, bounds in words:
-                if word.startswith("A") and word.istitle() and word.isalpha():
-                    x, y, r, b = (round(v / 2) for v in bounds)
-                    patch = image.crop((mid + x, top + y, mid + r, top + b)).convert("L")
-                    fixed = restore_accents(word, patch)
-                    if fixed[0] != word[0]:
-                        value = re.sub(r"\b" + word + r"\b", fixed, value, count=1)
-        fields["billing"] = value
-    if not buyer:
-        buyer = GSTIN.search(region(box, 1.25))
-    if address:
-        fields["buyer"] = buyer[0] if buyer else ""
+    if not (known.get("billing") and known.get("buyer")):
+        shipping = anchors.get("shipping", order)
+        end = shipping if sold + width * 0.05 < shipping < order else order
+        box = (mid, top, width, end - round(width * 0.01))
+        words = []
+        billing = region(box, 2, words)
+        buyer = GSTIN.search(billing)
+        if width < 620:
+            crop = image.crop(box).convert("L")
+            sharp = crop.resize((2 * crop.width, 2 * crop.height), Image.Resampling.LANCZOS)
+            clean = recognize(sharp.point(lambda v: 255 if v > 160 else 0))
+            if "GST Registration" in clean and "Billing Address" in clean:
+                billing = clean
+        address = re.search(
+            r"(?is)billing\s+address\s*:\s*(.+?)(?=\bGST\b|State/UT|Shipping Address)", billing
+        )
+        if address:
+            value = " ".join(address[1].split())
+            if max(width - mid, box[3] - top) <= 725:
+                for word, bounds in words:
+                    if word.startswith("A") and word.istitle() and word.isalpha():
+                        x, y, r, b = (round(v / 2) for v in bounds)
+                        patch = image.crop((mid + x, top + y, mid + r, top + b)).convert("L")
+                        fixed = restore_accents(word, patch)
+                        if fixed[0] != word[0]:
+                            value = re.sub(r"\b" + word + r"\b", fixed, value, count=1)
+            fields["billing"] = value
+        if not buyer:
+            buyer = GSTIN.search(region(box, 1.25))
+        if address:
+            fields["buyer"] = buyer[0] if buyer else ""
 
-    dates = invoice_heading(image, order)
-    number = re.search(r"(?i)Invoice\s+Number\s*:\s*([\w/-]+-\d+)\b", dates)
-    if number:
-        fields["number"] = number[1]
-    issued = re.search(r"(?i)Invoice\s+Date\s*:\s*(\d{2}\.\d{2}\.\d{4})", dates)
-    if issued:
-        fields["issued"] = issued[1]
-    if photo is not None:
-        description = product_text(photo, round(order * photo.height / image.height), True)
-    else:
-        description = product_text(image, order)
-    if description:
-        fields["description"] = description
+    if not (known.get("issued") and known.get("number")):
+        dates = invoice_heading(image, order)
+        number = re.search(r"(?i)Invoice\s+Number\s*:\s*([\w/-]+-\d+)\b", dates)
+        if number:
+            fields["number"] = number[1]
+        issued = re.search(r"(?i)Invoice\s+Date\s*:\s*(\d{2}\.\d{2}\.\d{4})", dates)
+        if issued:
+            fields["issued"] = issued[1]
+    if not known.get("description"):
+        if photo is not None:
+            description = product_text(photo, round(order * photo.height / image.height), True)
+        else:
+            description = product_text(image, order)
+        if description:
+            fields["description"] = description
     return fields
 
 

@@ -118,6 +118,12 @@ def extraction_steps(file, lookup=None, *, defer_ocr=False, browser_pages=None):
         if suffix in FORMATS:
             if lookup and (cached := lookup(content)):
                 return cached
+            if browser_pages and FORMATS[suffix] != "TIFF":
+                candidate = browser_row(browser_pages, 1)
+                if candidate:
+                    for _ in image_pages(content, suffix, validate_only=True):
+                        pass
+                    return [candidate]
             return [
                 browser_row(browser_pages, page, image) or read_scan(image, page)
                 for image, page, _ in image_pages(content, suffix)
@@ -231,7 +237,7 @@ def browser_row(pages, page, image=None):
                     or ("GST" in billing.upper() and not row["buyer"]))
 
         if missing_header() and "sold" in anchors and "order" in anchors:
-            row.update(read_columns(image, anchors))
+            row.update(read_columns(image, anchors, known=row))
         elif not row["description"] and "HSN" in raw.upper() and "order" in anchors:
             row["description"] = product_text(image, anchors["order"])
         if missing_header() or (not row["description"] and "HSN" in raw.upper()):

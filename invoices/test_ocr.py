@@ -15,6 +15,28 @@ from .parser import extract, parse_scan
 
 
 class ScanTests(TestCase):
+    def test_complete_browser_result_still_requires_valid_image(self):
+        from .parser import extraction_steps, finish
+
+        def scan(content):
+            file = SimpleUploadedFile("screen.png", content)
+            return finish(extraction_steps(file, browser_pages={"1": "text"}))
+
+        with patch("invoices.parser.browser_row", return_value={"number": "A-1"}), \
+             patch.object(Image.Image, "thumbnail", side_effect=AssertionError("Unexpected resize")):
+            self.assertEqual(scan(self.raster()), [{"number": "A-1"}])
+            with self.assertRaises(ValueError):
+                scan(b"broken")
+
+    def test_browser_missing_date_reads_only_heading(self):
+        from .ocr import read_columns
+
+        known = dict.fromkeys(("seller", "gst", "billing", "buyer", "description", "number"), "known")
+        with patch("invoices.ocr.recognize", side_effect=AssertionError("Unexpected OCR")), \
+             patch("invoices.ocr.invoice_heading", return_value="Invoice Date: 21.02.2026"):
+            fields = read_columns(Image.new("L", (700, 900)), {"sold": 100, "order": 500}, known=known)
+        self.assertEqual(fields, {"issued": "21.02.2026"})
+
     def setUp(self):
         self.client.force_login(User.objects.create_user("reader"))
         self.sample = settings.BASE_DIR / "examples" / "invoice.pdf"
