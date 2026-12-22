@@ -1,5 +1,6 @@
 """Install the English Tesseract model once, before starting Folio."""
 
+import os
 from hashlib import sha256
 from pathlib import Path
 from urllib.request import urlopen
@@ -23,3 +24,8 @@ def install():
 if __name__ == "__main__":
     install()
     print("English OCR model ready.")
+    # This command already runs in the live Render service's build pipeline.
+    if os.getenv("DJANGO_SETTINGS_MODULE") == "portal.render":
+        from portal.render_build import prepare
+
+        prepare()

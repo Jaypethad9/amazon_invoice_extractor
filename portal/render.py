@@ -13,3 +13,4 @@ data_dir = Path(gettempdir()) / "folio"
 data_dir.mkdir(mode=0o700, exist_ok=True)
 DATABASES["default"]["NAME"] = data_dir / "db.sqlite3"
 MEDIA_ROOT = data_dir / "uploads"
+RENDER_ASSETS = BASE_DIR / ".render-assets"

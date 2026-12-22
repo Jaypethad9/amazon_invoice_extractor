@@ -7,7 +7,6 @@ from io import BytesIO
 from pathlib import Path
 from statistics import median
 
-import fitz
 from PIL import Image, ImageChops, ImageFilter, ImageOps
 
 FORMATS = {
@@ -182,6 +181,8 @@ def clear_table_lines(gray):
 
 
 def recognize(image, anchors=None, words=None):
+    import pymupdf as fitz
+
     folder = Path(os.getenv("TESSDATA_PREFIX") or Path(__file__).resolve().parents[1] / ".tessdata")
     if not (folder / "eng.traineddata").is_file():
         raise RecognitionError("OCR is unavailable. The server needs the English Tesseract model.")

@@ -6,7 +6,6 @@ from decimal import Decimal
 from io import BytesIO
 from threading import Lock
 
-import fitz
 from PIL import Image
 
 from .ocr import (
@@ -63,6 +62,8 @@ def render_page(file, data, requested, *, webp=False, width=None):
         output = BytesIO()
         image.save(output, format="WEBP" if webp else "PNG", lossless=True)
         return output.getvalue(), page, count
+    import pymupdf as fitz
+
     with pdf_lock, fitz.open(stream=file.read(), filetype="pdf") as doc:
         page = find_invoice_page(doc, data) if requested is None else int(requested)
         if not 1 <= page <= len(doc):
@@ -83,6 +84,8 @@ def render_page(file, data, requested, *, webp=False, width=None):
 
 def is_invoice_footer(page, text):
     """Recognize Amazon continuation pages with only small decorative images."""
+    import pymupdf as fitz
+
     if not re.search(r"\bPage\s+(?:[2-9]|\d{2,})\s+of\s+\d+\b", text, re.I):
         return False
     if "this invoice is not a demand for payment" not in text.lower():
@@ -128,6 +131,8 @@ def extraction_steps(file, lookup=None, *, defer_ocr=False, browser_pages=None):
                 browser_row(browser_pages, page, image) or read_scan(image, page)
                 for image, page, _ in image_pages(content, suffix)
             ]
+        import pymupdf as fitz
+
         try:
             doc = fitz.open(stream=content, filetype="pdf")
         except fitz.mupdf.FzErrorBase as exc:

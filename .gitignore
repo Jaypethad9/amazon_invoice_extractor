@@ -39,6 +39,7 @@ Thumbs.db
 tempCodeRunnerFile.py
 
 .tessdata/
+.render-assets/
 staticfiles/
 
 

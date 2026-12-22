@@ -1,5 +1,6 @@
 """Read-only guest workspace for a fixed sample PDF."""
 
+import json
 from functools import lru_cache
 
 from django.conf import settings
@@ -26,6 +27,9 @@ def demo_pdf(request, sample="batch"):
 
 @lru_cache(maxsize=2)
 def batch(path):
+    assets = getattr(settings, "RENDER_ASSETS", None)
+    if assets and path == SAMPLES["batch"] and (assets / "batch.json").is_file():
+        return tuple(json.loads((assets / "batch.json").read_text(encoding="utf-8")))
     with path.open("rb") as source:
         return tuple(extract(source))
 
@@ -66,6 +70,11 @@ def sample_pdf(request, sample):
 @lru_cache(maxsize=12)
 def page_image(path, index):
     data = record(batch(path), index)
+    assets = getattr(settings, "RENDER_ASSETS", None)
+    if assets and path == SAMPLES["batch"]:
+        cached = assets / f"preview-{index}.png"
+        if cached.is_file():
+            return cached.read_bytes()
     with path.open("rb") as source:
         image, _, _ = render_page(source, data, data.get("_ocr_page"), width=960)
     return image
