@@ -2,11 +2,11 @@
 
 Folio turns Amazon India invoice PDFs, screenshots and photos into a searchable purchase history. Review GST and totals alongside the original documents, compare duplicate invoices and export selected records to Excel.
 
-[**Open the live website**](https://folio-invoices-4z4m.onrender.com/) · [**Try the guest demo**](https://folio-invoices-4z4m.onrender.com/demo/) · [Quick start](#quick-start) · [User guide](docs/guide.md) · [Deployment](#deployment)
+[**Open the live website**](https://folio-invoice-extractor.onrender.com/) · [**Try the guest demo**](https://folio-invoice-extractor.onrender.com/demo/) · [Quick start](#quick-start) · [User guide](docs/guide.md) · [Deployment](#deployment)
 
 > **The public site uses temporary storage.** Render can take a moment to wake up after inactivity. A spin-down, restart or deployment clears accounts, sessions, uploads and invoice history. Use the [fictional samples](examples/) and download any exports you want to keep.
 
-[![Folio dashboard with invoice totals, seller filters and Excel export](docs/dashboard.png)](https://folio-invoices-4z4m.onrender.com/demo/)
+[![Folio dashboard with invoice totals, seller filters and Excel export](docs/dashboard.png)](https://folio-invoice-extractor.onrender.com/demo/)
 
 Click the dashboard to explore 12 sample invoices and download an Excel workbook without signing in.
 
@@ -19,9 +19,9 @@ Click the dashboard to explore 12 sample invoices and download an Excel workbook
 
 ## Try it with sample invoices
 
-The [read-only guest demo](https://folio-invoices-4z4m.onrender.com/demo/) lets you explore 12 fictional invoices, view the original pages and download an Excel workbook without creating an account.
+The [read-only guest demo](https://folio-invoice-extractor.onrender.com/demo/) lets you explore 12 fictional invoices, view the original pages and download an Excel workbook without creating an account.
 
-To try uploads, edits and duplicate detection, [create an account](https://folio-invoices-4z4m.onrender.com/register/) or sign in with Google when available.
+To try uploads, edits and duplicate detection, [create an account](https://folio-invoice-extractor.onrender.com/register/) or sign in with Google when available.
 
 1. Scan [invoice.pdf](examples/invoice.pdf) in an empty account. Open **View** to compare the extracted details with the original.
 2. Edit the billing address, then scan [batch.pdf](examples/batch.pdf). The batch includes the first invoice again. You should see **12 unique invoices and 1 skipped duplicate**.
@@ -113,7 +113,7 @@ Local accounts and invoice records live in `db.sqlite3`. Folio stores original f
 
 ## Deployment
 
-The [live site](https://folio-invoices-4z4m.onrender.com/) runs on Render. The [Render Blueprint](render.yaml) installs deployment dependencies, prepares the OCR model and collects static files. The [startup script](render-start.sh) opens the Gunicorn listener first. The [Django worker](portal/render_wsgi.py) applies migrations before it serves requests.
+The [live site](https://folio-invoice-extractor.onrender.com/) runs on Render. The [Render Blueprint](render.yaml) installs deployment dependencies, prepares the OCR model and collects static files. The [startup script](render-start.sh) opens the Gunicorn listener first. The [Django worker](portal/render_wsgi.py) applies migrations before it serves requests.
 
 For long-term use, configure persistent storage for both the database and uploaded files. The [deployment guide](docs/guide.md#deployment) covers Render and self-hosted Linux.
 
